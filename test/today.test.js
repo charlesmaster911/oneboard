@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { dayLabel, dueLabel, installToday, moveTask, nextStep } from '../modules/today.js';
+import { dayLabel, dueLabel, installToday } from '../modules/today.js';
 
 const DATE = '2026-12-15';
 const task = (id, over = {}) => ({
@@ -23,9 +23,8 @@ async function mount(today, { write, flow = rows(), role = 'member' } = {}) {
   document.body.replaceChildren(document.importNode(page.getElementById('section-today'), true));
   const fetcher = vi.fn(async (path, options) => {
     if (options) return write(path, options);
-    if (path === '/team/flow') return reply({ rows: flow });
     const value = typeof today === 'function' ? today(path) : today;
-    return value instanceof Error ? Promise.reject(value) : reply(value);
+    return value instanceof Error ? Promise.reject(value) : reply({ flow, ...value });
   });
   const board = installToday({ fetcher, tab: null });
   board.setUser({ id: 'u1', role });
@@ -47,17 +46,124 @@ describe('오늘 화면', () => {
     const waiting = root.querySelector('.today-waiting');
     expect(waiting.open).toBe(false);
     expect(waiting.querySelector('summary').textContent).toBe('대기함 2건');
-    expect(root.querySelectorAll('.today-flow tbody tr')).toHaveLength(8);
+    expect(root.querySelectorAll('[data-team-seat]')).toHaveLength(8);
   });
 
   test('비어 있을 때와 읽지 못했을 때를 다르게 보여 준다', async () => {
     const { root } = await mount(payload());
-    for (const line of ['이번 주 목표가 아직 없습니다', '오늘 맡은 일이 없습니다', '대기함이 비었습니다', '지금 맡은 일이 없습니다', '만들고 아직 안 내보낸 일이 없습니다']) {
-      expect(root.textContent).toContain(line);
-    }
+    expect(root.textContent).toContain('위에 말하듯 적으면 여기에 나옵니다');
+    expect(root.textContent).toContain('적어 둔 일이 없습니다');
+    expect(root.querySelector('.today-unsent')).toBeNull();
     const failed = await mount(new Error('down'));
     expect(failed.root.textContent).toContain('일을 불러오지 못했습니다. 다시 시도해 주세요.');
-    expect(failed.root.textContent).not.toContain('오늘 맡은 일이 없습니다');
+    expect(failed.root.querySelector('[data-say]').hidden).toBe(true);
+  });
+
+  const speak = (root, text) => {
+    const box = root.querySelector('#todaySay');
+    box.value = text;
+    box.dispatchEvent(new Event('input'));
+    return box;
+  };
+  const sent = (write) => JSON.parse(write.mock.calls[0][1].body);
+
+  test('말한 글을 바로 나눠 보여 주고, 단추 한 번에 모두 보낸다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, press, fetcher, status } = await mount(payload({ top: [task('1', { task: '재고 확인' })] }), { write });
+    expect(root.querySelector('.today-examples').textContent).toContain('견적서 쓰고');
+    const box = speak(root, '오늘 배너 수정하고 견적서 쓰고 사진 고르기. 재고 확인 끝났어');
+    expect(root.querySelectorAll('.today-draft li')).toHaveLength(4);
+    expect(root.querySelector('.today-examples').hidden).toBe(true);
+    root.querySelector('.today-draft input').value = '배너 글자 수정';
+    root.querySelector('.today-draft input').dispatchEvent(new Event('input'));
+    await press('이대로 넣기 (4건)');
+    expect(write.mock.calls).toHaveLength(1);
+    expect(write.mock.calls[0][0]).toBe('/team/today/say');
+    expect(sent(write)).toEqual({ date: DATE, items: [
+      { op: 'create', task: '배너 글자 수정' }, { op: 'create', task: '견적서 쓰기' }, { op: 'create', task: '사진 고르기' },
+      { op: 'done', id: '1', note: '재고 확인 끝났어' },
+    ] });
+    expect([box.value, status()]).toEqual(['', '4건을 넣었습니다.']);
+    expect(fetcher.mock.calls.filter(([, options]) => !options)).toHaveLength(2);
+  });
+
+  test('어느 일인지 모르면 고른 뒤에만 넣고, 저장하지 못하면 글과 정리한 줄이 남는다', async () => {
+    const write = vi.fn(async () => reply({ error: { message: '방금 넣은 일입니다' } }, 409));
+    const { root, press } = await mount(payload({ top: [task('1', { task: '호텔 견적서' }), task('2', { task: '카페 견적서' })] }), { write });
+    const box = speak(root, '견적서 보냈어');
+    const go = root.querySelector('[data-say] .btn-primary');
+    expect(go.disabled).toBe(true);
+    const pick = root.querySelector('.today-draft select');
+    pick.value = '2';
+    pick.dispatchEvent(new Event('change'));
+    expect(go.disabled).toBe(false);
+    await press('이대로 넣기 (1건)');
+    expect(sent(write).items).toEqual([{ op: 'sent', id: '2', note: '견적서 보냈어' }]);
+    expect([box.value, box.readOnly, root.querySelectorAll('.today-draft li').length]).toEqual(['견적서 보냈어', false, 1]);
+    expect(root.querySelector('[data-say] [data-form-error]').textContent).toBe('방금 넣은 일입니다');
+  });
+
+  test('관리자는 다른 사람의 일을 말로 맡기고 끝낸다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '김철수', kind: 'person', tasks: [{ id: '8', title: '창고 계약', state: '하는 중' }] }];
+    const { root, press } = await mount(payload({ ...manager }), { flow, write, role: 'owner' });
+    expect(root.querySelector('.today-examples').textContent).toContain('철수한테');
+    speak(root, '철수한테 금요일까지 견적서 맡겨 줘. 철수는 창고 계약 끝났어');
+    await press('이대로 넣기 (2건)');
+    expect(sent(write).items).toEqual([
+      { op: 'create', task: '견적서', assignee: '김철수', due_date: '2026-12-18' }, { op: 'done', id: '8', note: '철수는 창고 계약 끝났어' },
+    ]);
+  });
+
+  test('끝났어요는 한 번에 끝내고, 잘못 눌렀으면 되돌린다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { press, status, root } = await mount(payload({ top: [task('1', { stage: 'working' })], waiting: [task('2')] }), { write });
+    await press('끝났어요');
+    expect(sent(write).items).toEqual([{ op: 'done', id: '1' }]);
+    expect(status()).toBe('끝냈습니다: 일 1');
+    await press('방금 끝낸 일 되돌리기: 일 1');
+    expect(JSON.parse(write.mock.calls[1][1].body)).toEqual({
+      flow_stage: 'working', destination: '메일', dispatch_record: null, reaction_note: null, ready: false,
+    });
+    expect(root.querySelector('.today-undo')).toBeNull();
+    await press('오늘 하기');
+    expect(JSON.parse(write.mock.calls[2][1].body).ids).toEqual(['2', '1']);
+  });
+
+  test('고치다 저장하지 못하면 접힌 칸을 열어 그 자리를 알려 준다', async () => {
+    const write = vi.fn(async () => reply({ error: { message: '나갈 곳을 정해 주세요.', field: 'destination' } }, 422));
+    const { root, press } = await mount(payload({ top: [task('1')] }), { write });
+    await press('고치기');
+    const form = root.querySelector('[data-detail]');
+    expect(document.activeElement).toBe(form.elements.task);
+    form.elements.memo.value = '적던 글';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    expect([form.elements.memo.value, form.querySelector('details').open, document.activeElement.name]).toEqual(['적던 글', true, 'destination']);
+    expect(form.querySelector('[data-form-error]').textContent).toBe('나갈 곳을 정해 주세요.');
+  });
+
+  test('팀원끼리 서로 하는 일을 보고, 목록을 받지 못한 사람은 지금 일 하나만 보인다', async () => {
+    const tasks = Array.from({ length: 5 }, (_, index) => ({ title: `<b>일 ${index}</b>`, state: '하는 중', due_date: DATE }));
+    const { root } = await mount(payload(), { flow: [
+      { seat: '대표', kind: 'person', current: { title: '지금 일', state: '하는 중' } },
+      { seat: '가', kind: 'person', current: null, tasks: [] },
+      { seat: '나', kind: 'person', current: tasks[0], tasks },
+      { seat: '온', kind: 'ai', current: null, tasks: [] },
+    ] });
+    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['대표', '나']);
+    expect(root.querySelector('[data-team-seat="대표"]').textContent).toBe('대표지금 일하는 중');
+    const card = root.querySelector('[data-team-seat="나"]');
+    expect(card.querySelectorAll('li')).toHaveLength(5);
+    expect(card.querySelector('summary').textContent).toBe('나머지 2건 보기');
+    expect(card.querySelector('b, button')).toBeNull();
+  });
+
+  test('만들고 안 나간 일은 단추 한 번에 내보낸 일로 옮긴다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { press } = await mount(payload({ unsent: [task('7', { ready_at: '2026-12-14T00:00:00Z' })] }), { write });
+    await press('내보냈어요');
+    expect(sent(write).items).toEqual([{ op: 'sent', id: '7' }]);
   });
 
   test('사용자가 적은 글은 글자로만 보인다', async () => {
@@ -67,126 +173,30 @@ describe('오늘 화면', () => {
       goals: [{ text: evil, area: null, done: false }], waiting_on_me: [{ title: evil, seat: evil }],
       unsent: [task('1', { task: evil, ready_at: '2026-12-14T00:00:00Z' })],
     }), { flow: [{ seat: evil, kind: 'ai', current: { title: evil, state: evil, waiting_for: evil, destination: evil } }] });
-    await press('자세히');
+    await press('고치기');
     expect(root.querySelector('img')).toBeNull();
     expect(window.pwned).toBeUndefined();
     expect(root.querySelector('h4').textContent).toBe(evil);
-  });
-
-  test('저장하지 못하면 적던 내용과 안내가 그 자리에 남는다', async () => {
-    const write = vi.fn(async () => reply({ error: { message: '결과 주소나 보낸 기록을 남겨 주세요.', field: 'result_url' } }, 422));
-    const { root, press } = await mount(payload({ top: [task('1', { stage: 'working', state: '내보낼 차례', ready: true })] }), { write });
-    await press('내보냈어요');
-    const form = root.querySelector('[data-detail]');
-    expect(document.activeElement).toBe(form.elements.result_url);
-    form.elements.reaction_note.value = '적던 글';
-    await press('내보냈어요', form);
-    expect(root.querySelector('[data-detail]').elements.reaction_note.value).toBe('적던 글');
-    expect(root.querySelector('[data-form-error]').textContent).toBe('결과 주소나 보낸 기록을 남겨 주세요.');
-    expect(form.elements.result_url.getAttribute('aria-invalid')).toBe('true');
-    expect(JSON.parse(write.mock.calls[0][1].body)).toMatchObject({ flow_stage: 'sent', result_url: null });
-  });
-
-  test('나갈 곳이 없어 시작하지 못하면 그 칸을 열어 준다', async () => {
-    const write = async () => reply({ error: { message: '담당 한 명과 기한, 나갈 곳을 정해 주세요.', field: 'destination' } }, 422);
-    const { root, press } = await mount(payload({ top: [task('1', { destination: null })] }), { write });
-    await press('시작하기');
-    expect(document.activeElement.name).toBe('destination');
-    expect(root.querySelector('[data-form-error]').textContent).toContain('나갈 곳');
-  });
-
-  test('대기함의 일을 올리면 내려간 일을 알려 준다', async () => {
-    const write = vi.fn(async () => reply({}));
-    const { press, status } = await mount(payload({ top: ['1', '2', '3'].map((id) => task(id)), waiting: [task('4')] }), { write });
-    await press('오늘 할 일로 올리기');
-    expect(JSON.parse(write.mock.calls[0][1].body).ids).toEqual(['1', '2', '4', '3']);
-    expect(status()).toBe('올린 일: 일 4 · 대기함으로 내린 일: 일 3');
   });
 
   test('관리자는 이름을 눌러 그 자리의 목록을 열고, 팀원에게는 단추가 없다', async () => {
     const flow = [{ seat: '나', kind: 'person', current: null }];
     const boss = await mount((path) => payload({ ...manager, ...(path.includes('seat=') ? { seat: '나', top: [task('9', { assignee: '나' })] } : {}) }), { flow, role: 'owner' });
     await boss.press('나');
-    expect(boss.fetcher).toHaveBeenCalledWith(`/team/today?seat=${encodeURIComponent('나')}`, undefined);
+    expect(boss.fetcher).toHaveBeenCalledWith(`/team/today?include=flow&seat=${encodeURIComponent('나')}`, undefined);
     expect(boss.root.querySelector('#todayMineHeading').textContent).toBe('나의 오늘 세 가지');
     const member = await mount(payload(), { flow });
     expect(member.root.querySelector('.today-seat')).toBeNull();
-    expect(member.root.querySelector('[data-today-add]').textContent).toBe('내 일 적기');
-  });
-
-  test('팀원끼리 서로 맡은 일을 보고, 목록을 받지 못한 사람은 칸을 만들지 않는다', async () => {
-    const tasks = Array.from({ length: 6 }, (_, index) => ({
-      title: `<b>일 ${index}</b>`, state: '하는 중', due_date: DATE, waiting_for: null, destination: null,
-    }));
-    const { root } = await mount(payload(), { flow: [
-      { seat: '찰스', kind: 'person', current: { title: '지금 일', state: '하는 중' } },
-      { seat: '나', kind: 'person', current: tasks[0], tasks },
-      { seat: '다', kind: 'person', current: null, tasks: [] },
-      { seat: '온', kind: 'ai', current: null, tasks: [] },
-    ] });
-    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['나', '다']);
-    const card = root.querySelector('[data-team-seat="나"]');
-    expect(card.querySelectorAll('li')).toHaveLength(6);
-    expect(card.querySelector('summary').textContent).toBe('나머지 1건 보기');
-    expect(card.querySelector('b, button')).toBeNull();
-    const old = await mount(payload());
-    expect(old.root.querySelector('.today-team')).toBeNull();
-  });
-
-  test('오늘 목록에 없는 안 나간 일은 그 자리에서 열려 증거를 적는다', async () => {
-    const write = vi.fn(async () => reply({}));
-    const later = task('7', { assignee: '나', date: '2026-12-20', stage: 'working', state: '내보낼 차례', ready: true, ready_at: '2026-12-14T00:00:00Z' });
-    const { root, press, fetcher } = await mount(payload({ ...manager, unsent: [later] }), { write, role: 'owner' });
-    await press('내보냈어요');
-    const form = root.querySelector('.today-unsent [data-detail]');
-    expect(document.activeElement).toBe(form.elements.result_url);
-    expect(fetcher.mock.calls.filter(([path]) => path.includes('seat='))).toHaveLength(0);
-    form.elements.dispatch_record.value = '메일로 보냄';
-    await press('내보냈어요', form);
-    expect(write.mock.calls[0][0]).toBe('/team/tasks/7');
-    expect(JSON.parse(write.mock.calls[0][1].body)).toMatchObject({ flow_stage: 'sent', dispatch_record: '메일로 보냄' });
-  });
-
-  test('세 번째 일을 내리면 대기함이 열리고 초점이 그 일에 남는다', async () => {
-    let moved = false;
-    const write = async () => { moved = true; return reply({}); };
-    const { root, press, status } = await mount(() => (moved
-      ? payload({ top: ['1', '2', '4'].map((id) => task(id)), waiting: [task('3')] })
-      : payload({ top: ['1', '2', '3'].map((id) => task(id)), waiting: [task('4')] })), { write });
-    await press('아래로', root.querySelector('[data-task="3"]'));
-    expect(status()).toBe('올린 일: 일 4 · 대기함으로 내린 일: 일 3');
-    expect(root.querySelector('.today-waiting').open).toBe(true);
-    expect(document.activeElement.closest('[data-task]').dataset.task).toBe('3');
-  });
-
-  test('기다리는 상대를 빨리 바꿔도 앞 사람의 일이 섞이지 않는다', async () => {
-    let release;
-    const { root, press } = await mount((path) => {
-      if (path.endsWith(encodeURIComponent('나'))) {
-        return new Promise((resolve) => { release = () => resolve(payload({ top: [task('n')] })); });
-      }
-      if (path.endsWith(encodeURIComponent('온'))) return payload({ top: [task('o')] });
-      return payload({ ...manager, top: [task('1', { waiting_for: '나' })] });
-    }, { role: 'owner' });
-    await press('자세히');
-    const { waiting_for: who, waiting_task_id: which } = root.querySelector('[data-detail]').elements;
-    expect(which.disabled).toBe(true);
-    who.value = '온';
-    who.dispatchEvent(new Event('change'));
-    await settle();
-    release();
-    await settle();
-    expect([which.disabled, ...[...which.options].map(({ value }) => value)]).toEqual([false, '', 'o']);
   });
 
   test('정해진 기한은 팀원 화면에서 잠기고 보내지 않는다', async () => {
     const write = vi.fn(async () => reply({}));
     const { root, press } = await mount(payload({ top: [task('1')] }), { write });
-    await press('자세히');
+    await press('고치기');
     const form = root.querySelector('[data-detail]');
     expect(form.elements.due_date.disabled).toBe(true);
     expect(form.elements.assignee).toBeUndefined();
-    await press('이대로 저장', form);
+    await press('저장', form);
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(JSON.parse(write.mock.calls[0][1].body)).not.toHaveProperty('due_date');
@@ -198,13 +208,9 @@ describe('오늘 화면', () => {
     expect(root.querySelector('[data-today-body]').children).toHaveLength(0);
   });
 
-  test('날짜와 다음 단추를 쉬운 말로 만든다', () => {
+  test('날짜를 쉬운 말로 만든다', () => {
     expect(dayLabel(DATE)).toBe('12월 15일 화요일');
     expect(['2026-12-13', DATE, '2026-12-16', '2026-12-20', null].map((due) => dueLabel(due, DATE)))
       .toEqual(['기한 2일 지남', '오늘까지', '내일까지', '12월 20일까지', '기한 없음']);
-    expect(moveTask(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b']);
-    expect(moveTask(['a', 'b'], 'a', 5)).toEqual(['a', 'b']);
-    expect(['received', 'planned', 'working', 'sent', 'reviewed'].map((stage) => nextStep({ stage })?.label))
-      .toEqual(['정하기', '시작하기', '다 만들었어요', '반응 적고 끝내기', undefined]);
   });
 });

@@ -127,14 +127,8 @@ export function bootOneBoard() {
     setText(document.getElementById('login-status'), detail?.message || '로그인을 완료하지 못했습니다.');
   });
 
-  initAuth({ googleClientId }).then((user) => {
-    renderAuthShell(user);
-    dailySales.setUser(user);
-    salesStrategy.setUser(user);
-    today.setUser(user);
-    jandiArchive.setUser(user);
-    gate.publish(user);
-  }).catch(() => {
+  // 로그인 결과는 위의 onAuthChanged가 받는다. 여기서 또 부르면 화면마다 자료를 두 번 읽는다.
+  initAuth({ googleClientId }).catch(() => {
     renderAuthShell(null);
     setText(document.getElementById('login-status'), '로그인 상태를 확인하지 못했습니다. 다시 시도해 주세요.');
   });

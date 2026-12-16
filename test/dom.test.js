@@ -193,7 +193,7 @@ test('the retained page exposes only wired buttons and explicit non-loading stat
     'refreshKpiBtn', 'refreshManualBtn', 'jandiSearch', 'jandiReset', 'jandiMore', 'refreshSettingsBtn', 'runAllSyncBtn', 'backfillSyncBtn', 'salesDateApply',
   ]);
   const unaccounted = [...page.querySelectorAll('button')].filter((button) => (
-    !button.dataset.section && !button.dataset.salesPreset && !button.dataset.manualEntry && !button.dataset.strategyPeriod && !button.hasAttribute('data-strategy-refresh') && !button.hasAttribute('data-today-add') && !button.hasAttribute('data-today-refresh') && !allowedButtonIds.has(button.id)
+    !button.dataset.section && !button.dataset.salesPreset && !button.dataset.manualEntry && !button.dataset.strategyPeriod && !button.hasAttribute('data-strategy-refresh') && !button.hasAttribute('data-today-refresh') && !allowedButtonIds.has(button.id)
   ));
 
   expect(unaccounted.map((button) => button.outerHTML)).toEqual([]);

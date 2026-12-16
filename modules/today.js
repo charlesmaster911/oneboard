@@ -1,8 +1,10 @@
 import { createElement, replaceChildren, setText } from './dom.js';
+import { EXAMPLES, managerExample, readSaying } from './say.js';
 
-const STEPS = [
-  ['received', '들어옴'], ['planned', '정해짐'], ['working', '하는 중'], ['sent', '나감'], ['reviewed', '반응 확인'],
-];
+const KINDS = {
+  create: '새로 적기', done: '끝냄', sent: '나감', ready: '다 만듦', move: '미루기', wait: '답 기다림', block: '막힘', remove: '지우기', none: '넣지 않음',
+};
+const KIND_TONES = { create: 'doing', done: 'sent', sent: 'sent', ready: 'ready', move: 'plan', wait: 'wait', block: 'wait', remove: 'late', none: 'plain' };
 const STATE_TONES = {
   '기한 지남': 'late', '답 기다림': 'wait', 막힘: 'wait', '내보낼 차례': 'ready', '하는 중': 'doing', 나감: 'sent', 정해짐: 'plan',
 };
@@ -13,7 +15,7 @@ const TEXT = {
   session: '로그인이 끝났습니다. 다시 로그인해 주세요.',
 };
 const DETAIL_FIELDS = [
-  'destination', 'due_date', 'impact_area', 'waiting_for', 'waiting_task_id', 'blocked_reason',
+  'task', 'destination', 'due_date', 'impact_area', 'waiting_for', 'waiting_task_id', 'blocked_reason',
   'result_url', 'dispatch_record', 'reaction_note', 'original_ref',
 ];
 
@@ -53,42 +55,12 @@ export function dueLabel(due, today) {
   return `${month}월 ${day}일까지`;
 }
 
-// 올리거나 내린 뒤의 순서. 범위를 벗어나면 그대로 돌려준다.
-export function moveTask(ids, id, target) {
-  const from = ids.indexOf(id);
-  if (from < 0 || target < 0 || target >= ids.length || from === target) return ids;
-  const next = ids.filter((item) => item !== id);
-  next.splice(target, 0, id);
-  return next;
-}
-
-// 지금 칸에서 누를 다음 단추 하나. 적을 것이 더 있으면 자세히를 먼저 연다.
-export function nextStep(task) {
-  if (task.stage === 'received') return { label: '정하기', open: 'destination', stage: 'planned', save: '정했어요' };
-  if (task.stage === 'planned') return { label: '시작하기', patch: { flow_stage: 'working' }, stage: 'working', save: '시작하기' };
-  if (task.stage === 'working' && !task.ready) {
-    return {
-      label: '다 만들었어요', patch: { flow_stage: 'working', ready: true }, stage: 'working', ready: true, save: '다 만들었어요',
-    };
-  }
-  if (task.stage === 'working') return { label: '내보냈어요', open: 'result_url', stage: 'sent', save: '내보냈어요' };
-  if (task.stage === 'sent') return { label: '반응 적고 끝내기', open: 'reaction_note', stage: 'reviewed', save: '끝내기' };
-  return null;
-}
-
-function doneMessage(task, step) {
-  if (step.ready) return `${task.task}: 다 만든 일로 올렸습니다. 이제 내보낼 차례입니다.`;
-  return {
-    planned: `${task.task}: 정했습니다.`,
-    working: `${task.task}: 시작했습니다.`,
-    sent: `${task.task}: 내보낸 일로 옮겼습니다.`,
-    reviewed: `${task.task}: 끝냈습니다.`,
-  }[step.stage];
-}
-
 function pill(label, tone = STATE_TONES[label] || 'plain') {
   return el('span', { className: `today-pill today-pill-${tone}`, text: label });
 }
+
+// 아직 시작 전인 일에는 표시를 붙이지 않는다. 눈에 띄어야 할 상태만 남긴다.
+const statePill = (state) => (['들어옴', '정해짐'].includes(state) ? null : pill(state));
 
 function field(name, label, control, hint) {
   control.name = name;
@@ -96,8 +68,9 @@ function field(name, label, control, hint) {
     el('span', { text: label }), control, hint ? el('small', { text: hint }) : null);
 }
 
-function input(value, attributes = {}) {
+function input(value, attributes = {}, onInput) {
   const control = el('input', { className: 'form-input', attributes: { type: 'text', ...attributes } });
+  if (onInput) control.addEventListener('input', () => onInput(control.value));
   control.value = value || '';
   return control;
 }
@@ -126,6 +99,8 @@ function showFormError(form, error) {
   form.querySelectorAll('[aria-invalid]').forEach((control) => control.removeAttribute('aria-invalid'));
   const control = error.field ? form.elements[error.field] : null;
   if (control?.focus) {
+    const folded = control.closest('details');
+    if (folded) folded.open = true;
     control.setAttribute('aria-invalid', 'true');
     control.focus();
   }
@@ -146,8 +121,7 @@ export function installToday({
   const body = root.querySelector('[data-today-body]');
   const status = root.querySelector('[role=status]');
   const dateLabel = root.querySelector('[data-today-date]');
-  const addButton = root.querySelector('[data-today-add]');
-  const blankView = () => ({ seat: null, openId: null, waitingOpen: false, adding: false, editingGoals: false });
+  const blankView = () => ({ seat: null, openId: null, waitingOpen: false, goalsOpen: false, editingGoals: false, undo: null });
   let user = null;
   let revision = 0;
   let saving = false;
@@ -155,7 +129,7 @@ export function installToday({
   let rows = [];
   let view = blankView();
 
-  const say = (message) => setText(status, message);
+  const tell = (message) => setText(status, message);
   const allTasks = () => [...data.top, ...data.waiting];
   const areaPairs = () => [['', '아직 모름'], ...data.areas.map((area) => [area, area])];
   const seatPairs = () => data.seats.map((seat) => [seat, seat]);
@@ -184,21 +158,22 @@ export function installToday({
     if (!user) return;
     const version = ++revision;
     root.setAttribute('aria-busy', 'true');
-    if (!quiet) say(TEXT.loading);
+    if (!quiet) tell(TEXT.loading);
     try {
-      const query = view.seat ? `?seat=${encodeURIComponent(view.seat)}` : '';
-      const [today, flow] = await Promise.all([call(`/team/today${query}`), call('/team/flow')]);
+      const query = `?include=flow${view.seat ? `&seat=${encodeURIComponent(view.seat)}` : ''}`;
+      const today = await call(`/team/today${query}`);
       if (version !== revision) return;
       data = today;
-      rows = flow.rows;
+      rows = today.flow || [];
       render();
-      if (!quiet) say('');
+      if (!quiet) tell('');
     } catch (error) {
       if (version !== revision) return;
       data = null;
+      sayBox.hidden = true;
       replaceChildren(body, el('div', { className: 'today-failed' },
         el('p', { text: error.message }), button('다시 시도', 'btn-primary', () => void load())));
-      say('');
+      tell('');
     } finally {
       if (version === revision) root.setAttribute('aria-busy', 'false');
     }
@@ -209,16 +184,17 @@ export function installToday({
     if (saving) return false;
     saving = true;
     root.classList.add('is-saving');
-    say('저장하는 중입니다.');
+    tell('저장하는 중입니다.');
     try {
       await work();
+      view.undo = null;
       settle?.();
       globalThis.dispatchEvent?.(new CustomEvent('oneboard:team-changed'));
       await load({ quiet: true });
-      say(done);
+      tell(done);
       return true;
     } catch (error) {
-      say(error.message);
+      tell(error.message);
       onError?.(error);
       return false;
     } finally {
@@ -239,47 +215,146 @@ export function installToday({
     focusTask(id);
   }
 
-  function openDetail(id, focusField) {
+  function openDetail(id) {
     view.openId = id;
     if (data.waiting.some((task) => task.id === id)) view.waitingOpen = true;
     render();
-    const form = body.querySelector('[data-detail]');
-    (form?.elements[focusField] || form?.querySelector('input, select'))?.focus();
-    return form;
+    body.querySelector('[data-detail]')?.elements.task.focus();
   }
 
-  function advance(task) {
-    const step = nextStep(task);
-    if (step.open) {
-      openDetail(task.id, step.open);
-      return;
-    }
-    void save(() => patchTask(task.id, step.patch), {
-      done: doneMessage(task, step),
-      onError: (error) => { if (error.field) showFormError(openDetail(task.id, error.field), error); },
+  const sendSaid = (items) => send('/team/today/say', 'POST', { date: data.date, items });
+
+  // 잘못 눌렀을 때 누르기 전 모습으로 돌린다. 끝낼 때 자동으로 적힌 기록도 함께 되돌린다.
+  function undo(task) {
+    const complete = task.due_date && task.destination;
+    const stage = complete || task.stage === 'sent' ? task.stage : 'received';
+    void save(() => patchTask(task.id, {
+      flow_stage: stage,
+      destination: task.destination,
+      dispatch_record: task.dispatch_record,
+      reaction_note: task.reaction_note,
+      ...(stage === 'working' ? { ready: task.ready } : {}),
+    }), { done: `되돌렸습니다: ${task.task}` });
+  }
+
+  function finish(task) {
+    void save(() => sendSaid([{ op: 'done', id: task.id }]), {
+      done: `끝냈습니다: ${task.task}`, settle: () => { view.undo = task; },
     });
   }
 
-  async function reorder(task, target) {
-    const before = allTasks().map(({ id }) => id);
-    const ids = moveTask(before, task.id, target);
-    if (ids === before) return;
-    const titleOf = (id) => allTasks().find((item) => item.id === id).task;
-    const lowered = before.slice(0, 3).find((id) => !ids.slice(0, 3).includes(id));
-    const raised = ids.slice(0, 3).find((id) => !before.slice(0, 3).includes(id));
-    const done = lowered
-      ? `올린 일: ${titleOf(raised)} · 대기함으로 내린 일: ${titleOf(lowered)}`
-      : `순서를 바꿨습니다: ${task.task}`;
-    const saved = await save(() => send('/team/today/order', 'PUT', {
+  function raise(task) {
+    const ids = [task.id, ...allTasks().map(({ id }) => id).filter((id) => id !== task.id)];
+    void save(() => send('/team/today/order', 'PUT', {
       date: data.date, ids, ...(view.seat ? { seat: view.seat } : {}),
-    }), { done });
-    if (!saved || !data) return;
-    // 대기함으로 내려간 일이면 대기함을 열어, 누른 자리를 잃지 않게 한다.
-    if (data.waiting.some(({ id }) => id === task.id) && !view.waitingOpen) {
-      view.waitingOpen = true;
-      render();
+    }), { done: `오늘 할 일 맨 위로 올렸습니다: ${task.task}` });
+  }
+
+  // ── 말로 적는 칸. 화면을 다시 그려도 적던 글이 사라지지 않게 한 번만 만든다.
+  const sayText = el('textarea', {
+    className: 'form-textarea',
+    attributes: { id: 'todaySay', rows: 3, maxlength: 3000, 'aria-describedby': 'todaySayExamples' },
+    on: { input: () => readDraft() },
+  });
+  const sayExamples = el('div', { className: 'today-examples', attributes: { id: 'todaySayExamples' } });
+  const sayList = el('ul', { className: 'today-draft' });
+  const sayError = errorLine();
+  const sayButton = button('이대로 넣기', 'btn-primary', () => submitDraft());
+  const sayActions = el('div', { className: 'today-detail-actions' }, sayButton,
+    button('지우고 다시 적기', 'today-text-button', () => { clearDraft(); sayText.focus(); }));
+  const sayBox = el('section', { className: 'today-say', attributes: { 'data-say': '' } },
+    el('label', { text: '할 일이나 끝난 일을 말하듯 적어 주세요', attributes: { for: 'todaySay' } }),
+    sayText, sayExamples, sayList, sayError, sayActions);
+  sayBox.hidden = true;
+  body.before(sayBox);
+  let draft = [];
+
+  function knownTasks() {
+    const own = data.seat === data.my_seat || data.can_manage ? allTasks() : [];
+    const others = rows.flatMap(({ seat, tasks = [] }) => tasks.filter(({ id }) => id)
+      .map(({ id, title }) => ({ id, task: title, assignee: seat })));
+    return [...new Map([...others, ...own].map((task) => [task.id, task])).values()];
+  }
+
+  const peopleNames = () => rows.filter(({ kind }) => kind === 'person').map(({ seat }) => seat);
+  const ready = (item) => item.op !== 'none' && (item.op === 'create' ? Boolean(item.task.trim()) : Boolean(item.id));
+
+  function readDraft() {
+    if (!data) return;
+    draft = readSaying(sayText.value, {
+      today: data.date, me: data.my_seat || data.seats?.[0], manager: data.can_manage, names: peopleNames(), tasks: knownTasks(),
+    });
+    renderDraft();
+  }
+
+  function clearDraft() {
+    sayText.value = '';
+    draft = [];
+    renderDraft();
+  }
+
+  function checkDraft() {
+    const wanted = draft.filter(({ op }) => op !== 'none');
+    sayButton.disabled = !wanted.length || !wanted.every(ready);
+    setText(sayButton, wanted.length ? `이대로 넣기 (${wanted.length}건)` : '이대로 넣기');
+  }
+
+  function draftFacts(item) {
+    if (item.op === 'none') return item.message;
+    if (item.op === 'move') return `${dayLabel(item.date)}로`;
+    if (item.op === 'wait') return `${item.note} 답을 기다림`;
+    if (item.op === 'block') return `막힌 이유: ${item.note}`;
+    if (item.op !== 'create') return data.can_manage && item.assignee ? item.assignee : '';
+    return [
+      data.can_manage ? item.assignee : null,
+      item.done ? '목록에 없던 일이라 끝낸 일로 남깁니다' : null,
+      item.date ? `${dayLabel(item.date)}부터` : null,
+      item.due_date ? dueLabel(item.due_date, data.date) : null,
+    ].filter(Boolean).join(' · ');
+  }
+
+  function draftSubject(item) {
+    if (item.op === 'create') {
+      return input(item.task, {
+        maxlength: 300, 'aria-label': '할 일',
+      }, (value) => { item.task = value; checkDraft(); });
     }
-    focusTask(task.id);
+    if (!item.choices) return el('span', { className: 'today-draft-title', text: item.task || item.said });
+    const pick = select([['', '어느 일인지 골라 주세요'], ...item.choices.map(({ id, task, assignee }) => (
+      [id, data.can_manage ? `${task} (${assignee})` : task]))], item.id);
+    pick.setAttribute('aria-label', `「${item.said}」에 맞는 일`);
+    pick.addEventListener('change', () => { item.id = pick.value || null; checkDraft(); });
+    return pick;
+  }
+
+  function renderDraft() {
+    setText(sayError, '');
+    sayExamples.hidden = draft.length > 0;
+    sayActions.hidden = !draft.length;
+    replaceChildren(sayList, ...draft.map((item) => el('li', { className: item.op === 'none' ? 'is-none' : '' },
+      pill(item.op === 'create' && item.done ? KINDS.done : KINDS[item.op], KIND_TONES[item.op]),
+      draftSubject(item),
+      el('span', { className: 'today-draft-facts', text: draftFacts(item) }),
+      button('빼기', 'today-text-button', () => {
+        draft = draft.filter((other) => other !== item);
+        renderDraft();
+        (sayList.querySelector('button') || sayText).focus();
+      }, { 'aria-label': `「${item.said}」 빼기` }))));
+    checkDraft();
+  }
+
+  function submitDraft() {
+    const items = draft.filter(({ op }) => op !== 'none');
+    if (!items.length || !items.every(ready)) return;
+    const counted = items.length;
+    sayText.readOnly = true;
+    void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
+      ? { op, task: task.trim(), date, due_date, done, note, ...(data.can_manage ? { assignee } : {}) }
+      : { op, id, date, note }))), {
+      done: `${counted}건을 넣었습니다.`,
+      settle: clearDraft,
+      onError: (error) => setText(sayError, error.message),
+    }).finally(() => { sayText.readOnly = false; });
   }
 
   function showSeat(seat) {
@@ -289,39 +364,25 @@ export function installToday({
 
   // 관리자는 기다리는 일을 정확히 골라 이을 수 있다. 이어 두면 그 일이 앞으로 올라온다.
   function waitingLink(task, waitingFor) {
-    const control = select([['', '고르지 않음']], '');
-    let turn = 0;
-    async function fill() {
-      const mine = ++turn;
-      control.disabled = true;
+    const control = select([], '');
+    function fill() {
       const seat = waitingFor.value.trim();
-      const pairs = [['', '고르지 않음']];
-      if (data?.seats.includes(seat)) {
-        try {
-          const other = await call(`/team/today?seat=${encodeURIComponent(seat)}`);
-          pairs.push(...[...other.top, ...other.waiting]
-            .filter(({ id }) => id !== task.id).map(({ id, task: title }) => [id, title]));
-        } catch { /* 고르지 못해도 나머지 내용은 저장할 수 있다 */ }
-      }
-      // 늦게 온 앞 사람의 목록이 지금 고른 사람의 목록을 덮지 않게 한다.
-      if (mine !== turn) return;
+      const pairs = [['', '고르지 않음'], ...(rows.find((row) => row.seat === seat)?.tasks || [])
+        .filter(({ id }) => id && id !== task.id).map(({ id, title }) => [id, title])];
       const linked = seat === task.waiting_for ? task.waiting_task_id : null;
       if (linked && !pairs.some(([id]) => id === linked)) pairs.push([linked, '이어 둔 일']);
       control.replaceChildren(...options(pairs));
       control.value = linked || '';
-      control.disabled = false;
     }
-    waitingFor.addEventListener('change', () => void fill());
-    void fill();
+    waitingFor.addEventListener('change', fill);
+    fill();
     return control;
   }
 
   function renderDetail(task) {
-    const step = nextStep(task);
     const manager = data.can_manage;
-    const started = ['working', 'sent'].includes(task.stage);
     const listId = `today-seats-${task.id}`;
-    const waitingFor = input(task.waiting_for, { maxlength: 60, list: listId, placeholder: '없으면 비워 두세요' });
+    const waitingFor = input(task.waiting_for, { maxlength: 60, list: listId });
     const due = input(task.due_date, { type: 'date' });
     due.disabled = !manager && Boolean(task.due_date);
     const area = select(areaPairs(), task.impact_area);
@@ -329,109 +390,97 @@ export function installToday({
     const memo = el('textarea', { className: 'form-textarea', attributes: { rows: 2 } });
     memo.value = task.memo;
 
-    function submit(extra, done) {
-      const patch = { ...readForm(form, DETAIL_FIELDS), memo: memo.value.trim(), ...extra };
+    function submit(event) {
+      event.preventDefault();
+      const patch = { ...readForm(form, DETAIL_FIELDS), memo: memo.value.trim() };
+      if (!patch.task) {
+        showFormError(form, { message: '할 일을 적어 주세요.', field: 'task' });
+        return;
+      }
       const owner = form.elements.assignee?.value;
       if (owner && owner !== task.assignee) patch.assignee = owner;
       void save(() => patchTask(task.id, patch), {
-        done: patch.assignee ? `${task.task}: ${patch.assignee}에게 넘겼습니다.` : done,
+        done: patch.assignee ? `${task.task}: ${patch.assignee}에게 넘겼습니다.` : `${patch.task}: 저장했습니다.`,
         settle: () => { view.openId = null; },
         onError: (error) => showFormError(form, error),
       });
     }
 
-    const evidence = started ? el('fieldset', {}, el('legend', { text: '내보낸 증거와 반응' }),
-      field('result_url', '결과 주소', input(task.result_url, { inputmode: 'url', maxlength: 1000, placeholder: 'https://' })),
-      field('dispatch_record', '보낸 기록', input(task.dispatch_record, { maxlength: 500 }), '주소가 없으면 언제 누구에게 보냈는지 적습니다'),
-      field('reaction_note', '반응 한 줄', input(task.reaction_note, { maxlength: 500 }), '예: 조회 320, 문의 2건')) : null;
-
     const form = el('form', {
       className: 'today-detail',
-      attributes: { 'data-detail': task.id, 'aria-label': `${task.task} 자세히`, novalidate: '' },
-      on: {
-        submit: (event) => { event.preventDefault(); submit({}, `${task.task}: 저장했습니다.`); },
-        keydown: (event) => { if (event.key === 'Escape') closeDetail(); },
-      },
+      attributes: { 'data-detail': task.id, 'aria-label': `${task.task} 고치기`, novalidate: '' },
+      on: { submit, keydown: (event) => { if (event.key === 'Escape') closeDetail(); } },
     },
-    el('ol', { className: 'today-steps', attributes: { 'aria-label': '지금 어디까지 왔나' } }, STEPS.map(([key, label]) => (
-      el('li', key === task.stage
-        ? { className: 'is-now', text: label, attributes: { 'aria-current': 'step' } }
-        : { text: label })
-    ))),
-    // 내보낼 차례이거나 나간 일이면 증거를 적는 칸이 먼저 온다.
-    started && (task.ready || task.stage === 'sent') ? evidence : null,
-    el('fieldset', {}, el('legend', { text: '정할 것' }),
+    el('fieldset', { attributes: { 'aria-label': '기본' } },
+      field('task', '할 일', input(task.task, { maxlength: 300 })),
       manager ? field('assignee', '담당', select(seatPairs(), task.assignee)) : null,
-      field('destination', '나갈 곳', input(task.destination, { maxlength: 120, placeholder: '예: 스마트스토어, 거래처 메일' })),
       field('due_date', '기한', due, due.disabled ? '정해진 기한은 관리자가 바꿉니다' : null),
-      field('impact_area', '닿는 칸', area)),
-    el('fieldset', {}, el('legend', { text: '멈춰 있다면' }),
-      field('waiting_for', '기다리는 상대', waitingFor),
-      manager ? field('waiting_task_id', '그 사람의 어떤 일', waitingLink(task, waitingFor)) : null,
-      field('blocked_reason', '막힌 이유', input(task.blocked_reason, { maxlength: 300 }))),
-    started && !task.ready && task.stage !== 'sent' ? evidence : null,
-    el('fieldset', {}, el('legend', { text: '기록' }),
-      manager ? field('original_ref', '원래 번호', input(task.original_ref, { maxlength: 80 })) : null,
+      field('waiting_for', '답을 기다리는 사람', waitingFor),
+      field('blocked_reason', '막힌 이유', input(task.blocked_reason, { maxlength: 300 })),
       field('memo', '메모', memo)),
+    el('details', {}, el('summary', { text: '더 적기' }), el('fieldset', { attributes: { 'aria-label': '더 적기' } },
+      field('destination', '나갈 곳', input(task.destination, { maxlength: 120, placeholder: '예: 스마트스토어, 거래처 메일' })),
+      field('impact_area', '닿는 칸', area),
+      field('result_url', '결과 주소', input(task.result_url, { inputmode: 'url', maxlength: 1000, placeholder: 'https://' })),
+      field('dispatch_record', '보낸 기록', input(task.dispatch_record, { maxlength: 500 })),
+      field('reaction_note', '반응 한 줄', input(task.reaction_note, { maxlength: 500 })),
+      manager ? field('waiting_task_id', '기다리는 일', waitingLink(task, waitingFor)) : null,
+      manager ? field('original_ref', '원래 번호', input(task.original_ref, { maxlength: 80 })) : null)),
     el('datalist', { attributes: { id: listId } }, options(rows.map(({ seat }) => [seat, '']))),
     errorLine(),
     el('div', { className: 'today-detail-actions' },
-      step ? button(step.save, 'btn-primary', () => submit(
-        { flow_stage: step.stage, ...(step.ready ? { ready: true } : {}) }, doneMessage(task, step),
-      )) : null,
-      el('button', { className: 'btn-secondary', text: '이대로 저장', attributes: { type: 'submit' } }),
-      task.stage === 'sent' ? button('아직 안 나갔어요', 'today-text-button', () => submit(
-        { flow_stage: 'working' }, `${task.task}: 하는 중으로 되돌렸습니다.`,
-      )) : null,
-      button('닫기', 'today-text-button', closeDetail)));
+      el('button', { className: 'btn-primary', text: '저장', attributes: { type: 'submit' } }),
+      button('닫기', 'today-text-button', closeDetail),
+      manager ? button('이 일 지우기', 'today-text-button today-remove', () => {
+        if (!globalThis.confirm(`「${task.task}」을 지울까요?`)) return;
+        void save(() => sendSaid([{ op: 'remove', id: task.id }]), {
+          done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
+        });
+      }) : null));
     return form;
   }
 
-  function renderTask(task, index, inWaiting) {
-    const step = nextStep(task);
-    const open = view.openId === task.id;
-    const total = allTasks().length;
-    const facts = [
-      dueLabel(task.due_date, data.date),
-      `나갈 곳 ${task.destination || '미정'}`,
+  function taskFacts(task) {
+    return [
+      task.due_date ? dueLabel(task.due_date, data.date) : null,
       task.waiting_for ? `${task.waiting_for} 답을 기다림` : null,
       task.blocked_reason ? `막힌 이유: ${task.blocked_reason}` : null,
       task.blocks_others ? '다른 사람이 이 일을 기다림' : null,
-    ].filter(Boolean);
-    const move = (label, target, off) => button(label, 'today-text-button', () => void reorder(task, target), {
-      'aria-label': `${task.task} ${label}`, ...(off ? { disabled: '' } : {}),
-    });
+    ].filter(Boolean).join(' · ');
+  }
+
+  function renderTask(task, inWaiting) {
+    const open = view.openId === task.id;
+    const facts = taskFacts(task);
+    const act = (label, className, run) => button(label, className, run, { 'aria-label': `${task.task} ${label}` });
     return el('li', { className: `today-task${open ? ' is-open' : ''}`, attributes: { 'data-task': task.id } },
-      el('div', { className: 'today-task-head' },
-        el('h4', { text: task.task }),
-        task.impact_area ? pill(task.impact_area, 'area') : null,
-        pill(task.state)),
-      el('p', { className: 'today-facts', text: facts.join(' · ') }),
+      el('div', { className: 'today-task-head' }, el('h4', { text: task.task }), statePill(task.state)),
+      facts ? el('p', { className: 'today-facts', text: facts }) : null,
       open ? renderDetail(task) : el('div', { className: 'today-task-actions' },
-        step && !inWaiting ? button(step.label, 'btn-primary', () => advance(task)) : null,
-        inWaiting ? button('오늘 할 일로 올리기', 'btn-secondary', () => void reorder(task, 2)) : null,
-        button('자세히', 'btn-secondary', () => openDetail(task.id), { 'aria-label': `${task.task} 자세히` }),
-        inWaiting ? null : move('위로', index - 1, index === 0),
-        inWaiting ? null : move('아래로', index + 1, index === total - 1)));
+        inWaiting ? act('오늘 하기', 'btn-secondary', () => raise(task)) : null,
+        act('끝났어요', 'btn-secondary', () => finish(task)),
+        act('고치기', 'today-text-button', () => openDetail(task.id))));
   }
 
   function renderGoals() {
     if (view.editingGoals) return renderGoalForm();
-    return el('section', { className: 'today-week', attributes: { 'aria-labelledby': 'todayWeekHeading' } },
-      el('div', { className: 'today-section-head' },
-        el('h3', { text: '이번 주 꼭 이룰 세 가지', attributes: { id: 'todayWeekHeading' } }),
-        data.weak_area ? el('p', { text: `이번 주 가장 약한 칸: ${data.weak_area}` }) : null,
-        data.can_manage ? button('고치기', 'today-text-button', () => {
-          view.editingGoals = true;
-          render();
-          body.querySelector('[data-goal-form] input')?.focus();
-        }, { 'aria-label': '이번 주 목표 고치기' }) : null),
-      data.goals.length
-        ? el('ol', { className: 'today-goals' }, data.goals.map((goal) => el('li', { className: goal.done ? 'is-done' : '' },
-          el('strong', { text: goal.text }),
-          goal.area ? pill(goal.area, 'area') : null,
-          goal.done ? pill('이룸', 'sent') : null)))
-        : el('p', { className: 'today-empty', text: '이번 주 목표가 아직 없습니다' }));
+    if (!data.goals.length && !data.can_manage) return null;
+    const done = data.goals.filter((goal) => goal.done).length;
+    const box = el('details', { className: 'today-week' },
+      el('summary', { text: data.goals.length ? `이번 주 목표 ${data.goals.length}가지, ${done}가지 이룸` : '이번 주 목표가 아직 없습니다' }),
+      data.goals.length ? el('ol', { className: 'today-goals' }, data.goals.map((goal) => el('li', { className: goal.done ? 'is-done' : '' },
+        el('strong', { text: goal.text }),
+        goal.area ? pill(goal.area, 'area') : null,
+        goal.done ? pill('이룸', 'sent') : null))) : null,
+      data.weak_area ? el('p', { text: `이번 주 가장 약한 칸: ${data.weak_area}` }) : null,
+      data.can_manage ? button('목표 고치기', 'today-text-button', () => {
+        view.editingGoals = true;
+        render();
+        body.querySelector('[data-goal-form] input')?.focus();
+      }, { 'aria-label': '이번 주 목표 고치기' }) : null);
+    box.open = view.goalsOpen;
+    box.addEventListener('toggle', () => { view.goalsOpen = box.open; });
+    return box;
   }
 
   function renderGoalForm() {
@@ -485,144 +534,90 @@ export function installToday({
     const waitingBox = el('details', { className: 'today-waiting' },
       el('summary', { text: `대기함 ${waiting.length}건` }),
       waiting.length
-        ? el('ul', { className: 'today-tasks' }, waiting.map((task, index) => renderTask(task, index + top.length, true)))
-        : el('p', { className: 'today-empty', text: '대기함이 비었습니다' }));
+        ? el('ul', { className: 'today-tasks' }, waiting.map((task) => renderTask(task, true)))
+        : null);
+    waitingBox.hidden = !waiting.length;
     waitingBox.open = view.waitingOpen;
     waitingBox.addEventListener('toggle', () => { view.waitingOpen = waitingBox.open; });
     return el('section', { className: 'today-mine', attributes: { 'aria-labelledby': 'todayMineHeading' } },
       el('div', { className: 'today-section-head' },
         el('h3', { text: viewing ? `${view.seat}의 오늘 세 가지` : '내 오늘 세 가지', attributes: { id: 'todayMineHeading' } }),
         viewing ? button('내 목록으로', 'today-text-button', () => void showSeat(null)) : null),
+      view.undo ? button(`방금 끝낸 일 되돌리기: ${view.undo.task}`, 'today-text-button today-undo', () => undo(view.undo)) : null,
       onMe.length ? el('div', { className: 'today-on-me' },
         el('strong', { text: `${viewing ? `${view.seat}의` : '내'} 답을 기다리는 일 ${onMe.length}건` }),
         el('ul', {}, onMe.map(({ seat, title }) => el('li', { text: `${seat} · ${title}` })))) : null,
       top.length
-        ? el('ol', { className: 'today-tasks' }, top.map((task, index) => renderTask(task, index, false)))
-        : el('p', { className: 'today-empty', text: '오늘 맡은 일이 없습니다' }),
+        ? el('ol', { className: 'today-tasks' }, top.map((task) => renderTask(task, false)))
+        : el('p', { className: 'today-empty', text: viewing ? '지금 맡은 일이 없습니다' : '아직 없습니다. 위에 말하듯 적으면 여기에 나옵니다' }),
       waitingBox);
   }
 
-  function renderFlow() {
-    const cell = (label, child) => el('td', { attributes: { 'data-label': label } }, child);
-    const opened = view.seat || data.my_seat;
-    return el('section', { className: 'today-flow', attributes: { 'aria-labelledby': 'todayFlowHeading' } },
-      el('div', { className: 'today-section-head' },
-        el('h3', { text: '흐름판', attributes: { id: 'todayFlowHeading' } }),
-        el('p', { text: data.can_manage ? '이름을 누르면 그 사람의 목록이 열립니다' : '지금 누가 무엇을 하는지 보는 표' })),
-      el('table', {},
-        el('thead', {}, el('tr', {}, ['누가', '지금 하는 일', '상태', '기다리는 상대', '나갈 곳'].map((label) => (
-          el('th', { text: label, attributes: { scope: 'col' } })
-        )))),
-        el('tbody', {}, rows.map(({ seat, current }) => el('tr', { className: seat === opened ? 'is-opened' : '' },
-          el('th', { attributes: { scope: 'row' } }, data.can_manage
-            ? button(seat, 'today-seat', () => void showSeat(seat), {
-              'aria-label': `${seat} 목록 열기`, 'aria-pressed': String(seat === opened),
-            })
-            : seat),
-          current ? [
-            cell('지금 하는 일', current.title),
-            cell('상태', pill(current.state)),
-            cell('기다리는 상대', current.waiting_for || '없음'),
-            cell('나갈 곳', current.destination || '미정'),
-          ] : el('td', { className: 'today-none', text: '지금 맡은 일이 없습니다', attributes: { colspan: 4 } }))))));
-  }
-
-  // 서로 무슨 일을 맡고 있는지 보는 자리. 읽기만 하고, 고치는 일은 그 사람 목록에서 한다.
+  // 서로 무슨 일을 하는지 보는 자리. 읽기만 하고, 고치는 일은 그 사람 목록에서 한다.
   function renderTeam() {
-    const people = rows.filter(({ kind, tasks }) => kind === 'person' && tasks);
-    if (!people.length) return null;
-    const line = (task) => el('li', {},
-      el('div', { className: 'today-task-head' }, el('span', { text: task.title }), pill(task.state)),
-      el('p', { className: 'today-facts', text: [
-        dueLabel(task.due_date, data.date),
-        `나갈 곳 ${task.destination || '미정'}`,
-        task.waiting_for ? `${task.waiting_for} 답을 기다림` : null,
-      ].filter(Boolean).join(' · ') }));
+    const shown = data.seat;
+    const line = (task) => {
+      const facts = taskFacts(task);
+      return el('li', {},
+        el('div', { className: 'today-task-head' }, el('span', { text: task.title }), statePill(task.state)),
+        facts ? el('p', { className: 'today-facts', text: facts }) : null);
+    };
+    const cards = rows.filter(({ seat }) => seat !== shown).map(({ seat, kind, current, tasks }) => {
+      // 전체 목록을 받지 못한 사람은 지금 하는 일 하나만 보인다. AI 자리는 맡은 일이 있을 때만 보인다.
+      const list = tasks || (current ? [current] : []);
+      if (kind === 'ai' && !list.length) return null;
+      return el('div', { attributes: { 'data-team-seat': seat } },
+        el('h4', {}, data.can_manage
+          ? button(seat, 'today-seat', () => void showSeat(seat), { 'aria-label': `${seat} 목록 열기` })
+          : seat,
+        tasks ? el('small', { text: ` ${list.length}건` }) : null),
+        list.length
+          ? el('ul', {}, list.slice(0, 3).map(line))
+          : el('p', { className: 'today-empty', text: '적어 둔 일이 없습니다' }),
+        list.length > 3 ? el('details', {},
+          el('summary', { text: `나머지 ${list.length - 3}건 보기` }), el('ul', {}, list.slice(3).map(line))) : null);
+    });
     return el('section', { className: 'today-team', attributes: { 'aria-labelledby': 'todayTeamHeading' } },
       el('div', { className: 'today-section-head' },
-        el('h3', { text: '팀 전체가 오늘 맡은 일', attributes: { id: 'todayTeamHeading' } })),
-      el('div', { className: 'today-team-grid' }, people.map(({ seat, tasks }) => el('div', { attributes: { 'data-team-seat': seat } },
-        el('h4', { text: `${seat} ${tasks.length}건` }),
-        tasks.length
-          ? el('ul', {}, tasks.slice(0, 5).map(line))
-          : el('p', { className: 'today-empty', text: '지금 맡은 일이 없습니다' }),
-        tasks.length > 5 ? el('details', {},
-          el('summary', { text: `나머지 ${tasks.length - 5}건 보기` }), el('ul', {}, tasks.slice(5).map(line))) : null))));
+        el('h3', { text: '팀이 지금 하는 일', attributes: { id: 'todayTeamHeading' } }),
+        data.can_manage ? el('p', { text: '이름을 누르면 그 사람 목록이 열립니다' }) : null),
+      el('div', { className: 'today-team-grid' }, cards));
   }
 
   function renderUnsent() {
+    if (!data.unsent.length) return null;
     return el('section', { className: 'today-unsent', attributes: { 'aria-labelledby': 'todayUnsentHeading' } },
       el('div', { className: 'today-section-head' },
         el('h3', { text: `만들었는데 아직 안 나간 일 ${data.unsent.length}건`, attributes: { id: 'todayUnsentHeading' } })),
-      data.unsent.length
-        ? el('ul', {}, data.unsent.map((task) => {
-          const days = dayNumber(data.date) - dayNumber(seoulDay(task.ready_at));
-          const here = allTasks().some(({ id }) => id === task.id);
-          // 내 오늘 목록에 없는 일(남의 일, 앞날의 일)은 이 자리에서 바로 연다.
-          return el('li', here ? {} : { attributes: { 'data-task': task.id } },
-            el('strong', { text: task.task }),
-            el('span', { text: `${task.assignee} · ${days > 0 ? `만든 지 ${days}일` : '오늘 만듦'} · 나갈 곳 ${task.destination || '미정'}` }),
-            !here && view.openId === task.id ? renderDetail(task) : button('내보냈어요', 'btn-secondary',
-              () => openDetail(task.id, 'result_url'), { 'aria-label': `${task.task} 내보냈어요` }));
-        }))
-        : el('p', { className: 'today-empty', text: '만들고 아직 안 내보낸 일이 없습니다' }));
+      el('ul', {}, data.unsent.map((task) => {
+        const days = dayNumber(data.date) - dayNumber(seoulDay(task.ready_at));
+        return el('li', {},
+          el('strong', { text: task.task }),
+          el('span', { text: `${task.assignee} · ${days > 0 ? `만든 지 ${days}일` : '오늘 만듦'}` }),
+          button('내보냈어요', 'btn-secondary', () => void save(() => sendSaid([{ op: 'sent', id: task.id }]), {
+            done: `내보낸 일로 옮겼습니다: ${task.task}`,
+          }), { 'aria-label': `${task.task} 내보냈어요` }));
+      })));
   }
 
-  function renderAddForm() {
-    const manager = data.can_manage;
-    const close = () => { view.adding = false; render(); addButton.focus(); };
-    const form = el('form', {
-      className: 'today-add',
-      attributes: { 'data-add-form': '', 'aria-label': manager ? '일 맡기기' : '내 일 적기' },
-      on: {
-        submit: (event) => {
-          event.preventDefault();
-          const values = readForm(form, ['assignee', 'task', 'destination', 'due_date', 'impact_area']);
-          if (!values.task) {
-            showFormError(form, { message: '할 일을 적어 주세요.', field: 'task' });
-            return;
-          }
-          void save(() => send('/team/tasks', 'POST', { date: data.date, ...values }), {
-            done: manager ? `${values.assignee}에게 맡겼습니다: ${values.task}` : `적었습니다: ${values.task}`,
-            settle: () => { view.adding = false; },
-            onError: (error) => showFormError(form, error),
-          });
-        },
-        keydown: (event) => { if (event.key === 'Escape') close(); },
-      },
-    },
-    field('task', '할 일', input('', { maxlength: 300 })),
-    manager ? field('assignee', '담당', select(seatPairs(), view.seat || data.my_seat || data.seats[0])) : null,
-    field('destination', '나갈 곳', input('', { maxlength: 120, placeholder: '예: 스마트스토어, 거래처 메일' })),
-    field('due_date', '기한', input(data.date, { type: 'date' })),
-    field('impact_area', '닿는 칸', select(areaPairs(), '')),
-    el('div', { className: 'today-detail-actions' },
-      el('button', { className: 'btn-primary', text: manager ? '맡기기' : '적기', attributes: { type: 'submit' } }),
-      button('닫기', 'today-text-button', close)),
-    errorLine());
-    return form;
+  function renderExamples() {
+    const other = data.can_manage ? peopleNames().find((name) => name !== data.my_seat) : null;
+    replaceChildren(sayExamples, el('p', { text: '이렇게 적으면 알아서 나눕니다' }),
+      el('ul', {}, [...EXAMPLES, other ? managerExample(other) : null].filter(Boolean).map((text) => el('li', { text }))));
   }
 
   function render() {
     if (!data) return;
     setText(dateLabel, dayLabel(data.date));
-    setText(addButton, data.can_manage ? '일 맡기기' : '내 일 적기');
-    addButton.hidden = false;
-    addButton.setAttribute('aria-expanded', String(view.adding));
+    sayBox.hidden = false;
+    renderExamples();
     replaceChildren(body,
-      view.adding ? renderAddForm() : null,
-      renderGoals(),
-      el('div', { className: 'today-middle' }, renderMine(), renderFlow()),
-      renderTeam(),
-      renderUnsent());
+      el('div', { className: 'today-middle' }, renderMine(), renderTeam()),
+      renderUnsent(),
+      renderGoals());
   }
 
-  addButton.addEventListener('click', () => {
-    if (!data) return;
-    view.adding = !view.adding;
-    render();
-    body.querySelector('[data-add-form] input')?.focus();
-  });
+  renderDraft();
   root.querySelector('[data-today-refresh]').addEventListener('click', () => void load());
   tab?.addEventListener('click', () => void load());
 
@@ -637,9 +632,10 @@ export function installToday({
       rows = [];
       view = blankView();
       replaceChildren(body);
-      addButton.hidden = true;
+      sayBox.hidden = true;
+      clearDraft();
       setText(dateLabel, '');
-      say('');
+      tell('');
       if (user) void load();
     },
   };
