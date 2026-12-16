@@ -75,6 +75,6 @@ describe('Render public configuration boundary', () => {
     const page = readFileSync(join(projectRoot, 'index.html'), 'utf8');
 
     expect(page).toContain('src="app.js?v=20261215-1"');
-    expect(page).toContain('href="style.css?v=20261215-1"');
+    expect(page).toContain('href="style.css?v=20261216-1"');
   });
 });

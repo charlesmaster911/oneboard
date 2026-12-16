@@ -2976,7 +2976,7 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .today-head h2 { font-size: 24px; }
 .today-head p { color: var(--text-2); font-size: 15px; }
 .today-head .today-status { flex: 1 1 220px; min-height: 22px; color: #1D4ED8; }
-.today-week, .today-mine, .today-flow, .today-unsent, .today-add, .today-failed {
+.today-week, .today-mine, .today-flow, .today-team, .today-unsent, .today-add, .today-failed {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 18px 20px;
 }
 .today-week, .today-add { margin-bottom: 16px; }
@@ -3018,6 +3018,12 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .today-flow .is-opened { background: #EFF6FF; }
 .today-seat { margin: -4px -6px; padding: 4px 6px; color: #1D4ED8; font: inherit; text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .today-seat:hover { text-decoration: underline; }
+.today-team { margin-bottom: 16px; }
+.today-team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; align-items: start; }
+.today-team ul { margin-top: 8px; list-style: none; }
+.today-team li { padding: 8px 0 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.today-team .today-task-head span:first-child { flex: 1; }
+.today-team summary { padding: 8px 0; color: #1D4ED8; font-weight: 600; cursor: pointer; }
 .today-unsent ul { list-style: none; }
 .today-unsent li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 10px 0; border-top: 1px solid var(--border); }
 .today-unsent li > strong { overflow-wrap: anywhere; }
@@ -3049,7 +3055,7 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
   .today-head .today-status { order: 1; flex-basis: 100%; min-height: 0; }
   .today-head [data-today-add] { margin-left: auto; }
   .today-head .btn-primary, .today-head .btn-secondary { padding-inline: 12px; }
-  .today-week, .today-mine, .today-flow, .today-unsent, .today-add { padding: 16px 14px; }
+  .today-week, .today-mine, .today-flow, .today-team, .today-unsent, .today-add { padding: 16px 14px; }
   .today-flow thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .today-flow table, .today-flow tbody, .today-flow tr, .today-flow tbody th, .today-flow td { display: block; }
   .today-flow tr { padding: 12px 8px; border-top: 1px solid var(--border); }

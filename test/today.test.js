@@ -114,6 +114,25 @@ describe('오늘 화면', () => {
     expect(member.root.querySelector('[data-today-add]').textContent).toBe('내 일 적기');
   });
 
+  test('팀원끼리 서로 맡은 일을 보고, 목록을 받지 못한 사람은 칸을 만들지 않는다', async () => {
+    const tasks = Array.from({ length: 6 }, (_, index) => ({
+      title: `<b>일 ${index}</b>`, state: '하는 중', due_date: DATE, waiting_for: null, destination: null,
+    }));
+    const { root } = await mount(payload(), { flow: [
+      { seat: '찰스', kind: 'person', current: { title: '지금 일', state: '하는 중' } },
+      { seat: '나', kind: 'person', current: tasks[0], tasks },
+      { seat: '다', kind: 'person', current: null, tasks: [] },
+      { seat: '온', kind: 'ai', current: null, tasks: [] },
+    ] });
+    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['나', '다']);
+    const card = root.querySelector('[data-team-seat="나"]');
+    expect(card.querySelectorAll('li')).toHaveLength(6);
+    expect(card.querySelector('summary').textContent).toBe('나머지 1건 보기');
+    expect(card.querySelector('b, button')).toBeNull();
+    const old = await mount(payload());
+    expect(old.root.querySelector('.today-team')).toBeNull();
+  });
+
   test('오늘 목록에 없는 안 나간 일은 그 자리에서 열려 증거를 적는다', async () => {
     const write = vi.fn(async () => reply({}));
     const later = task('7', { assignee: '나', date: '2026-12-20', stage: 'working', state: '내보낼 차례', ready: true, ready_at: '2026-12-14T00:00:00Z' });

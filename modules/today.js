@@ -527,6 +527,29 @@ export function installToday({
           ] : el('td', { className: 'today-none', text: '지금 맡은 일이 없습니다', attributes: { colspan: 4 } }))))));
   }
 
+  // 서로 무슨 일을 맡고 있는지 보는 자리. 읽기만 하고, 고치는 일은 그 사람 목록에서 한다.
+  function renderTeam() {
+    const people = rows.filter(({ kind, tasks }) => kind === 'person' && tasks);
+    if (!people.length) return null;
+    const line = (task) => el('li', {},
+      el('div', { className: 'today-task-head' }, el('span', { text: task.title }), pill(task.state)),
+      el('p', { className: 'today-facts', text: [
+        dueLabel(task.due_date, data.date),
+        `나갈 곳 ${task.destination || '미정'}`,
+        task.waiting_for ? `${task.waiting_for} 답을 기다림` : null,
+      ].filter(Boolean).join(' · ') }));
+    return el('section', { className: 'today-team', attributes: { 'aria-labelledby': 'todayTeamHeading' } },
+      el('div', { className: 'today-section-head' },
+        el('h3', { text: '팀 전체가 맡은 일', attributes: { id: 'todayTeamHeading' } })),
+      el('div', { className: 'today-team-grid' }, people.map(({ seat, tasks }) => el('div', { attributes: { 'data-team-seat': seat } },
+        el('h4', { text: `${seat} ${tasks.length}건` }),
+        tasks.length
+          ? el('ul', {}, tasks.slice(0, 5).map(line))
+          : el('p', { className: 'today-empty', text: '지금 맡은 일이 없습니다' }),
+        tasks.length > 5 ? el('details', {},
+          el('summary', { text: `나머지 ${tasks.length - 5}건 보기` }), el('ul', {}, tasks.slice(5).map(line))) : null))));
+  }
+
   function renderUnsent() {
     return el('section', { className: 'today-unsent', attributes: { 'aria-labelledby': 'todayUnsentHeading' } },
       el('div', { className: 'today-section-head' },
@@ -590,6 +613,7 @@ export function installToday({
       view.adding ? renderAddForm() : null,
       renderGoals(),
       el('div', { className: 'today-middle' }, renderMine(), renderFlow()),
+      renderTeam(),
       renderUnsent());
   }
 
