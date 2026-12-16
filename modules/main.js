@@ -86,6 +86,9 @@ export function bootOneBoard() {
 
   renderAuthShell(null);
   onAuthChanged((user, { reason } = {}) => {
+    if (reason === 'signed-in' || reason === 'initial-unauthenticated') {
+      if (googleClientId) setText(document.getElementById('login-status'), '');
+    }
     renderAuthShell(user);
     dailySales.setUser(user);
     salesStrategy.setUser(user);
@@ -116,6 +119,8 @@ export function bootOneBoard() {
     || '';
   if (!googleClientId) {
     setText(document.getElementById('login-status'), 'Google 로그인 설정이 필요합니다. 관리자에게 문의하세요.');
+  } else {
+    setText(document.getElementById('login-status'), '서버를 켜는 중입니다. 1분쯤 걸릴 수 있으니 이 화면에서 기다려 주세요.');
   }
 
   globalThis.addEventListener?.('oneboard:auth-error', ({ detail } = {}) => {
