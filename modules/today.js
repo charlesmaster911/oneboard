@@ -287,7 +287,7 @@ export function installToday({
   function readDraft() {
     if (!data) return;
     draft = readSaying(sayText.value, {
-      today: data.date, me: data.my_seat || data.seats?.[0], manager: data.can_manage, names: peopleNames(), tasks: knownTasks(),
+      today: data.date, me: data.my_seat || data.seats?.[0], manager: data.can_manage, names: rows.map(({ seat }) => seat), tasks: knownTasks(),
     });
     renderDraft();
   }
@@ -591,10 +591,9 @@ export function installToday({
         el('div', { className: 'today-task-head' }, el('span', { text: task.title }), statePill(task.state)),
         facts ? el('p', { className: 'today-facts', text: facts }) : null);
     };
-    const cards = rows.filter(({ seat }) => seat !== shown).map(({ seat, kind, current, tasks }) => {
-      // 전체 목록을 받지 못한 사람은 지금 하는 일 하나만 보인다. AI 자리는 맡은 일이 있을 때만 보인다.
+    const cards = rows.filter(({ seat }) => seat !== shown).map(({ seat, current, tasks }) => {
+      // 전체 목록을 받지 못한 사람은 지금 하는 일 하나만 보인다.
       const list = tasks || (current ? [current] : []);
-      if (kind === 'ai' && !list.length) return null;
       return el('div', { attributes: { 'data-team-seat': seat } },
         el('h4', {}, data.can_manage
           ? button(seat, 'today-seat', () => void showSeat(seat), { 'aria-label': `${seat} 목록 열기` })

@@ -243,8 +243,12 @@ export function findTask(text, tasks, { exact = false } = {}) {
 }
 
 function nameFinder(names) {
-  const forms = names.flatMap((name) => (name.length === 3 ? [[name, name], [name.slice(1), name]] : [[name, name]]));
-  const any = forms.map(([form]) => form).join('|') || '(?!)';
+  // 「김철수」는 「철수」로, 「대표 폰(비서)」는 「비서」로도 부른다.
+  const forms = names.flatMap((name) => {
+    const nick = /\((.+)\)$/.exec(name)?.[1] || (/^[가-힣]{3}$/.test(name) ? name.slice(1) : null);
+    return nick ? [[name, name], [nick, name]] : [[name, name]];
+  });
+  const any = forms.map(([form]) => form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
   const full = (form) => forms.find(([short]) => short === form)?.[1] || null;
   const title = '(?:이|씨|님)?(?:\\s*(?:팀장|과장|대리|대표)님?)?';
   return {

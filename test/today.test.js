@@ -115,6 +115,15 @@ describe('오늘 화면', () => {
     ]);
   });
 
+  test('AI 자리에도 말로 일을 맡긴다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '온', kind: 'ai', tasks: [] }, { seat: '대표 폰(비서)', kind: 'ai', tasks: [] }];
+    const { root, press } = await mount(payload({ ...manager }), { flow, write, role: 'owner' });
+    speak(root, '온한테 경쟁사 가격 조사 맡겨 줘. 비서한테 영상 자료 정리 맡겨 줘. 온라인 광고 점검하기');
+    await press('이대로 넣기 (3건)');
+    expect(sent(write).items.map(({ task, assignee }) => [task, assignee])).toEqual([['경쟁사 가격 조사', '온'], ['영상 자료 정리', '대표 폰(비서)'], ['온라인 광고 점검', '가']]);
+  });
+
   test('끝났어요는 한 번에 끝내고, 잘못 눌렀으면 되돌린다', async () => {
     const undo = [{ op: 'undo', id: '1', task: '일 1', assignee: '가', stage: 'working', ready: false, destination: '메일', note: '', wrote: ['reaction_note'] }];
     const write = vi.fn(async () => reply({ ok: true, undo: write.mock.calls.length === 1 ? undo : [] }));
@@ -231,7 +240,8 @@ describe('오늘 화면', () => {
       { seat: '나', kind: 'person', current: tasks[0], tasks },
       { seat: '온', kind: 'ai', current: null, tasks: [] },
     ] });
-    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['대표', '나']);
+    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['대표', '나', '온']);
+    expect(root.querySelector('[data-team-seat="온"]').textContent).toBe('온 0건적어 둔 일이 없습니다');
     expect(root.querySelector('[data-team-seat="대표"]').textContent).toBe('대표지금 일하는 중');
     const card = root.querySelector('[data-team-seat="나"]');
     expect(card.querySelectorAll('li')).toHaveLength(5);
