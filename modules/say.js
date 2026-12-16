@@ -196,14 +196,18 @@ export function findTask(text, tasks) {
   const total = words.reduce((sum, word) => sum + word.length, 0);
   if (!total) return { task: null, choices: [] };
   const scored = tasks.map((task) => {
-    const hit = words.filter((word) => mentions(task.task, word)).reduce((sum, word) => sum + word.length, 0);
-    return { task, score: hit / total, cover: hit / (letters(task.task).length || 1) };
+    const title = letters(task.task);
+    const hit = words.filter((word) => title.includes(word)).reduce((sum, word) => sum + word.length, 0);
+    return {
+      task, score: hit / total, cover: hit / (title.length || 1),
+      sure: title === words.join('') || words.every((word) => mentions(task.task, word)),
+    };
   }).filter(({ score }) => score >= 0.5).sort((left, right) => right.score - left.score || right.cover - left.cover);
   const [best, next] = scored;
   if (!best) return { task: null, choices: [] };
   // 「부산 견적서」로 「호텔 견적서」를 끝내지 않도록, 말한 낱말이 모두 들어 있을 때만 바로 고른다.
-  // 한 글자만 말했으면 우연히 맞을 수 있어 고르게 한다.
-  const clear = total > 1 && best.score === 1 && (!next || next.score < 1 || (best.cover > 0.95 && next.cover < 0.95));
+  // 한 글자만 말했거나 글자가 우연히 걸린 것이면 고르게 한다.
+  const clear = total > 1 && best.sure && (!next || next.score < 1 || (best.cover > 0.95 && next.cover < 0.95));
   return clear ? { task: best.task, choices: [] } : { task: null, choices: scored.slice(0, 5).map(({ task }) => task) };
 }
 

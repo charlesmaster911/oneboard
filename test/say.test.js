@@ -84,6 +84,17 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('A 계약서 지워 줘', only('A 계약서'))[0]).toMatchObject({ op: 'remove', id: '1' });
   });
 
+  test('띄어쓰기가 다른 제목이 섞여 있어도 남의 일을 고르지 않는다', () => {
+    const pair = (first, second) => [{ id: '1', task: first, assignee: '홍길동' }, { id: '2', task: second, assignee: '김철수' }];
+    for (const said of ['지워 줘', '끝났어']) {
+      expect(boss(`A 계약서 ${said}`, pair('A계약서', 'A 계약서 검토'))[0].id, said).toBe('1');
+      for (const [first, second] of [['A계약서 초안', 'A 계약서 검토'], ['AS 계약서', 'A 계약서 검토본'], ['새계약서 초안', '새 계약서 검토']]) {
+        const [item] = boss(`${first.startsWith('새') ? '새' : 'A'} 계약서 ${said}`, pair(first, second));
+        expect([item.id, item.choices.length], first + said).toEqual([null, 2]);
+      }
+    }
+  });
+
   test('오늘 목록에 있는 일도 다른 날 것은 새로 넣는다', () => {
     expect(boss('재고 확인')[0].op).toBe('none');
     expect(boss('내일 재고 확인')[0]).toMatchObject({ op: 'create', date: '2026-12-17' });
