@@ -67,8 +67,17 @@ describe('Render public configuration boundary', () => {
 
     expect(render).toMatch(/staticPublishPath:\s*dist/);
     expect(build).toContain("const publicAssets = ['index.html', 'style.css', 'app.js'];");
-    expect(build).toContain("const publicModules = ['api.js', 'auth.js', 'collaboration.js', 'dom.js', 'main.js', 'workspace.js', 'daily-sales.js', 'sales-strategy.js', 'sales-strategy-model.js', 'today.js', 'jandi-archive.js'];");
+    expect(build).toContain("const publicModules = ['api.js', 'auth.js', 'collaboration.js', 'dom.js', 'main.js', 'workspace.js', 'daily-sales.js', 'sales-strategy.js', 'sales-strategy-model.js', 'today.js', 'say.js', 'jandi-archive.js'];");
     expect(build).not.toMatch(/manuals|oneboard-backup-guide/);
+  });
+
+  it('publishes every module that a published module imports', () => {
+    const build = readFileSync(join(projectRoot, 'scripts', 'build-config.js'), 'utf8');
+    const published = [.../publicModules = \[(.+?)\]/.exec(build)[1].matchAll(/'([^']+)'/g)].map(([, name]) => name);
+    for (const name of published) {
+      const source = readFileSync(join(projectRoot, 'modules', name), 'utf8');
+      for (const [, used] of source.matchAll(/(?:from|import)\s*\(?\s*'\.\/([^'?]+)/g)) expect(published, `${name} -> ${used}`).toContain(used);
+    }
   });
 
   it('cache-busts the deploy-sensitive application and stylesheet assets', () => {
