@@ -30,6 +30,36 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('창고 정리')).toHaveLength(1);
   });
 
+  test('미리 정해 두지 않은 동사도 나누고, 이름말은 나누지 않는다', () => {
+    const titles = (text) => boss(text).map(({ task }) => task);
+    expect(titles('오늘 샘플 사진 고르고 배너 문구 정리하고 거래처 통화할 거야')).toEqual(['샘플 사진 고르기', '배너 문구 정리', '거래처 통화']);
+    expect(titles('상자 옮기고 화면 띄우고 글자 지울 거야')).toEqual(['상자 옮기기', '화면 띄우기', '글자 지우기']);
+    expect(titles('샘플 사진 고를 거야')).toEqual(['샘플 사진 고르기']);
+    for (const text of ['냉장고 청소', '로고 수정', '중고 매입 알아보기', '할인 빼고 계산', '주간 보고 쓰기']) expect(boss(text), text).toHaveLength(1);
+  });
+
+  test('평소 말투로 길게 말해도 읽는다', () => {
+    const lines = (text) => boss(text).map((item) => [item.op, item.task, item.assignee, item.date || item.due_date].filter(Boolean).join(' '));
+    expect(lines('오늘 할 3가지. 첫 번째는 광고 예산 조정하는 거고, 두 번째는 사무실 이전 결정하는 거고, 세 번째는 샘플 만드는 거야.'))
+      .toEqual(['create 광고 예산 조정 홍길동', 'create 사무실 이전 결정 홍길동', 'create 샘플 만들기 홍길동']);
+    expect(lines('오늘은 다음 세 가지를 진행합니다.\n- 쿠폰 결정\n- 업체 연락\n- 강의 초안 작성')).toHaveLength(3);
+    expect(lines('쿠폰 결정해야 되고 업체한테 전화해야 되고 강의 초안도 좀 써야 될 것 같아'))
+      .toEqual(['create 쿠폰 결정 홍길동', 'create 업체한테 전화 홍길동', 'create 강의 초안 쓰기 홍길동']);
+    expect(lines('민지는 광고 점검 내일까지 하고 영희는 설명서 금요일까지 보내라고 해 줘'))
+      .toEqual(['create 광고 점검 이민지 2026-12-17', 'create 설명서 보내기 박영희 2026-12-18']);
+    expect(lines('재고 확인은 다 됐고 포장재 발주는 다음 주로 미루자')).toEqual(['done 재고 확인 홍길동', 'move 포장재 발주 홍길동 2026-12-21']);
+    expect(lines('제안서랑 재고 확인 둘 다 끝났어')).toEqual(['done 제안서 홍길동', 'done 재고 확인 홍길동']);
+    expect(boss('호텔 견적서 어제 보냈고 답 기다리는 중이야').map(({ op }) => op)).toEqual(['sent', 'none']);
+    expect(boss('오늘은 딱히 없어')).toEqual([]);
+  });
+
+  test('같은 일을 두 번 말하면 한 번만 넣고, 보냈고 끝났다고 하면 끝난 것으로 본다', () => {
+    expect(boss('박스 주문\n박스 주문').map(({ op }) => op)).toEqual(['create', 'none']);
+    expect(boss('제안서 보냈어. 제안서 끝났어').map(({ op }) => op)).toEqual(['done', 'none']);
+    expect(boss('제안서 끝났어. 제안서 보냈어').map(({ op }) => op)).toEqual(['done', 'none']);
+    expect(boss('상세페이지는 영희 답 기다려. 상세페이지는 금요일로 미뤄 줘').map(({ op }) => op)).toEqual(['wait', 'move']);
+  });
+
   test('날짜는 말한 대로만 넣고, 까지라고 할 때만 기한으로 본다', () => {
     expect(brief(boss('내일 거래처에 샘플 메일 보내기'))).toEqual([{ op: 'create', task: '거래처에 샘플 메일 보내기', assignee: '홍길동', date: '2026-12-17' }]);
     expect(brief(boss('금요일까지 배너 수정'))).toEqual([{ op: 'create', task: '배너 수정', assignee: '홍길동', due_date: '2026-12-18' }]);
@@ -52,9 +82,15 @@ describe('말로 적은 글 읽기', () => {
   });
 
   test('아직 안 한 일을 끝난 일로 바꾸지 않는다', () => {
-    for (const text of ['제안서 아직 안 보냈어', '제안서 보낼 예정이야', '재고 확인 못 했어', '제안서 답 왔어']) {
-      expect(boss(text).every(({ op }) => op === 'none'), text).toBe(true);
+    for (const text of ['제안서 아직 안 보냈어', '재고 확인 못 했어', '제안서 답 왔어', '재고 확인 하지 않았어', '재고 확인 완료 못했어',
+      '재고 확인 아직 덜 했어', '재고 확인 깜빡했어', '재고 확인 시작했어', '재고 확인 끝났어?', '제안서 보내지 않았어', '샘플 도착했어', '문제가 생겼어',
+      '제안서 삭제하지 마', '제안서 지워지면 안 돼', '재고 확인 거의 다 했어']) {
+      expect(boss(text).map(({ op }) => op), text).toEqual(['none']);
     }
+    for (const [text, title] of [['제안서 보낼 예정이야', '제안서 보내기'], ['제안서 보냈는지 확인해 줘', '제안서 보냈는지 확인'], ['지난주 보냈던 샘플 정리하기', '지난주 보냈던 샘플 정리']]) {
+      expect(boss(text).map(({ op, task }) => [op, task]), text).toEqual([['create', title]]);
+    }
+    expect(boss('제안서 삭제할 필요 없어')[0].op).not.toBe('remove');
   });
 
   test('미룸, 막힘, 기다림, 지움을 읽는다', () => {
@@ -71,6 +107,10 @@ describe('말로 적은 글 읽기', () => {
     const [item] = boss('견적서 보냈어');
     expect([item.op, item.id, item.choices.map(({ id }) => id).sort()]).toEqual(['sent', null, ['5', '6']]);
     expect(boss('호텔 견적서 보냈어')[0].id).toBe('5');
+    for (const [text, op] of [['부산 견적서 지워 줘', 'remove'], ['부산 견적서 끝났어', 'done']]) {
+      expect(boss(text)[0], text).toMatchObject({ op, id: null });
+    }
+    expect(boss('내가 창고 계약 끝냈어')[0]).toMatchObject({ op: 'create', done: true, assignee: '홍길동' });
     expect(boss('없는 일은 막혔어')[0]).toMatchObject({ op: 'block', id: null });
     expect(findTask('어제 그', TASKS)).toEqual({ task: null, choices: [] });
   });

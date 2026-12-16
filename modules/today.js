@@ -219,27 +219,24 @@ export function installToday({
     view.openId = id;
     if (data.waiting.some((task) => task.id === id)) view.waitingOpen = true;
     render();
-    body.querySelector('[data-detail]')?.elements.task.focus();
+    body.querySelector('[data-detail] :is(input, textarea):enabled')?.focus();
   }
 
+  // 사람이 보고 누른 제목과 담당을 함께 보낸다. 그 사이 바뀌었으면 서버가 저장하지 않는다.
+  const shown = ({ task, assignee }) => ({ task, assignee });
   const sendSaid = (items) => send('/team/today/say', 'POST', { date: data.date, items });
 
-  // 잘못 눌렀을 때 누르기 전 모습으로 돌린다. 끝낼 때 자동으로 적힌 기록도 함께 되돌린다.
   function undo(task) {
-    const complete = task.due_date && task.destination;
-    const stage = complete || task.stage === 'sent' ? task.stage : 'received';
-    void save(() => patchTask(task.id, {
-      flow_stage: stage,
-      destination: task.destination,
-      dispatch_record: task.dispatch_record,
-      reaction_note: task.reaction_note,
-      ...(stage === 'working' ? { ready: task.ready } : {}),
-    }), { done: `되돌렸습니다: ${task.task}` });
+    void save(() => sendSaid([{
+      op: 'undo', id: task.id, ...shown(task), stage: task.stage, ready: task.ready, destination: task.destination,
+    }]), { done: `되돌렸습니다: ${task.task}` });
   }
 
   function finish(task) {
-    void save(() => sendSaid([{ op: 'done', id: task.id }]), {
-      done: `끝냈습니다: ${task.task}`, settle: () => { view.undo = task; },
+    // 끝내면 기다리던 쪽의 연결도 풀린다. 그 연결은 되돌려도 살아나지 않아 먼저 묻는다.
+    if (task.blocks_others && !globalThis.confirm(`다른 사람이 기다리는 일입니다. 「${task.task}」을 끝냈다고 할까요?`)) return;
+    void save(() => sendSaid([{ op: 'done', id: task.id, ...shown(task) }]), {
+      done: `끝냈습니다: ${task.task}`, settle: () => { view.undo = task.blocks_others ? null : task; },
     });
   }
 
@@ -321,7 +318,8 @@ export function installToday({
     }
     if (!item.choices) return el('span', { className: 'today-draft-title', text: item.task || item.said });
     const pick = select([['', '어느 일인지 골라 주세요'], ...item.choices.map(({ id, task, assignee }) => (
-      [id, data.can_manage ? `${task} (${assignee})` : task]))], item.id);
+      [id, data.can_manage ? `${task} (${assignee})` : task])),
+    ...(item.title ? [['new', `목록에 없던 일: ${item.title}`]] : [])], item.id);
     pick.setAttribute('aria-label', `「${item.said}」에 맞는 일`);
     pick.addEventListener('change', () => { item.id = pick.value || null; checkDraft(); });
     return pick;
@@ -344,13 +342,16 @@ export function installToday({
   }
 
   function submitDraft() {
-    const items = draft.filter(({ op }) => op !== 'none');
-    if (!items.length || !items.every(ready)) return;
+    if (sayButton.disabled) return;
+    const known = new Map(knownTasks().map((task) => [task.id, task]));
+    const items = draft.filter(({ op }) => op !== 'none').map((item) => (item.id === 'new'
+      ? { op: 'create', task: item.title, assignee: data.my_seat || data.seats?.[0], done: true, note: item.note }
+      : { ...item, ...(item.op === 'create' ? {} : shown(known.get(item.id) || item)) }));
     const counted = items.length;
     sayText.readOnly = true;
     void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
       ? { op, task: task.trim(), date, due_date, done, note, ...(data.can_manage ? { assignee } : {}) }
-      : { op, id, date, note }))), {
+      : { op, id, date, note, task, assignee }))), {
       done: `${counted}건을 넣었습니다.`,
       settle: clearDraft,
       onError: (error) => setText(sayError, error.message),
@@ -387,20 +388,22 @@ export function installToday({
     due.disabled = !manager && Boolean(task.due_date);
     const area = select(areaPairs(), task.impact_area);
     area.disabled = !manager && Boolean(task.impact_area);
+    const title = input(task.task, { maxlength: 300 });
+    title.disabled = !manager;
     const memo = el('textarea', { className: 'form-textarea', attributes: { rows: 2 } });
     memo.value = task.memo;
 
     function submit(event) {
       event.preventDefault();
       const patch = { ...readForm(form, DETAIL_FIELDS), memo: memo.value.trim() };
-      if (!patch.task) {
+      if (manager && !patch.task) {
         showFormError(form, { message: '할 일을 적어 주세요.', field: 'task' });
         return;
       }
       const owner = form.elements.assignee?.value;
       if (owner && owner !== task.assignee) patch.assignee = owner;
       void save(() => patchTask(task.id, patch), {
-        done: patch.assignee ? `${task.task}: ${patch.assignee}에게 넘겼습니다.` : `${patch.task}: 저장했습니다.`,
+        done: patch.assignee ? `${task.task}: ${patch.assignee}에게 넘겼습니다.` : `${patch.task || task.task}: 저장했습니다.`,
         settle: () => { view.openId = null; },
         onError: (error) => showFormError(form, error),
       });
@@ -412,7 +415,7 @@ export function installToday({
       on: { submit, keydown: (event) => { if (event.key === 'Escape') closeDetail(); } },
     },
     el('fieldset', { attributes: { 'aria-label': '기본' } },
-      field('task', '할 일', input(task.task, { maxlength: 300 })),
+      field('task', '할 일', title),
       manager ? field('assignee', '담당', select(seatPairs(), task.assignee)) : null,
       field('due_date', '기한', due, due.disabled ? '정해진 기한은 관리자가 바꿉니다' : null),
       field('waiting_for', '답을 기다리는 사람', waitingFor),
@@ -433,7 +436,7 @@ export function installToday({
       button('닫기', 'today-text-button', closeDetail),
       manager ? button('이 일 지우기', 'today-text-button today-remove', () => {
         if (!globalThis.confirm(`「${task.task}」을 지울까요?`)) return;
-        void save(() => sendSaid([{ op: 'remove', id: task.id }]), {
+        void save(() => sendSaid([{ op: 'remove', id: task.id, ...shown(task) }]), {
           done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
         });
       }) : null));
@@ -594,7 +597,7 @@ export function installToday({
         return el('li', {},
           el('strong', { text: task.task }),
           el('span', { text: `${task.assignee} · ${days > 0 ? `만든 지 ${days}일` : '오늘 만듦'}` }),
-          button('내보냈어요', 'btn-secondary', () => void save(() => sendSaid([{ op: 'sent', id: task.id }]), {
+          button('내보냈어요', 'btn-secondary', () => void save(() => sendSaid([{ op: 'sent', id: task.id, ...shown(task) }]), {
             done: `내보낸 일로 옮겼습니다: ${task.task}`,
           }), { 'aria-label': `${task.task} 내보냈어요` }));
       })));

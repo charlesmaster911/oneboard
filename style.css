@@ -3037,7 +3037,7 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .today-seat:hover { text-decoration: underline; }
 .today-team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; align-items: start; }
 .today-team ul { margin-top: 8px; list-style: none; }
-.today-team li { padding: 8px 0 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.today-team li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .today-team .today-task-head span:first-child { flex: 1; }
 .today-team summary { padding: 8px 0; color: #1D4ED8; font-weight: 600; cursor: pointer; }
 .today-unsent ul { list-style: none; }

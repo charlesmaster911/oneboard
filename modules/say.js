@@ -23,26 +23,37 @@ const VERBS = [
   ['', '볼|봐야', '보기'],
 ];
 const TAIL = '(?:\\s*(?:거예요|이에요|예요|입니다|주세요|려고|예정|거|것|게|돼|되|될|해|할|하|같|고|야|이|요|다|지|줘|어|아|겠|함|임))*\\s*$';
-const JOINERS = VERBS.map(([join]) => join).filter(Boolean).join('|');
 
-const SPLIT_AFTER_VERB = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고|(?:^|\\s)(?:${JOINERS}))(?:요)?[\\s,]+`, 'g');
+const SPLIT_AFTER_ACTION = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고)(?:요)?[\\s,]+`, 'g');
+// 「고르고」「옮기고」처럼 이어 말한 동사 뒤에서 나눈다. 「재고」「광고」처럼 「고」로 끝나는 이름말은 나누지 않는다.
+const SPLIT_AFTER_VERB = /(\S*[가-힣]고)(?:요)?[\s,]+/g;
+const NOT_VERB = /(?:하고|말고|라고|다고|냐고|자고|려고|빼고|있고|없고|않고|싶고|같고|(?:재|광|창|신|참|경|사|최|중|입|출|권|해|원|로|회|잔|금|예|공|부|비|냉장)고)$|^그리고$|(?<![아어여펴해])보고$/;
 const SPLIT_AFTER_COMMA = new RegExp(`((?:${ACTION})|[가-힣]기)\\s*,\\s*`, 'g');
-const SENTENCE_END = /((?:[했났냈렸쳤왔갔됐혔웠았었봤썼]|있)(?:어|습니다|고|음)(?:요)?|거(?:야|예요|고)|[가-힣]야\s?(?:돼|해|지)(?:요)?|같(?:아|고)(?:요)?|(?:미뤄|해|겨|려|워)\s?(?:줘|주세요)|할게(?:요)?)[\s,]+/g;
+const SENTENCE_END = /((?:[했났냈렸쳤왔갔됐혔웠았었봤썼]|있)(?:어|습니다|고|음)(?:요)?|(?:거|계획|예정)(?:야|이야|예요|이에요|고)|[가-힣]야\s?(?:돼|해|지)(?:요)?|같(?:아|고)(?:요)?|(?:미뤄|해|겨|려|워)\s?(?:줘|주세요)|할게(?:요)?)[\s,]+/g;
 const FILLER = /^(?:오늘\s*할\s*(?:일|것|거|세\s?가지|3\s?가지)(?:은|는)?|그러니까|그다음에?|그\s다음에?|다음으로|그리고|아\s참|이제|일단|우선|먼저|저기|나는|내가|저는|제가|어+|음+|아|그|뭐|또|나|저)(?:[\s,:]+|$)/;
 const BULLET = /^\s*(?:[-*•·]|\d{1,2}[.)]|(?:첫|두|세|네)\s?번째(?:는|로)?|첫째|둘째|셋째)[\s,:]*/;
 
-const REMOVE = /지워|삭제(?:해|하)|빼\s?(?:줘|주세요)|필요\s?없/;
+const END = '(?:어|아|음|습니다|고|다|네|지|는데)?(?:요)?\\s*$';
+const REMOVE = /(?:지워|삭제해|빼)\s*(?:줘|주세요|줄래|버려)|(?:지워|삭제|삭제해)\s*$/;
+const KEEP = /(?:지우|삭제하|빼|끝내|보내|미루)지\s*(?:마|말)|지워지면/;
 const MOVE = /미뤄|미루|미룰|미뤘|연기(?:해|하)|(?:로|으로)\s*(?:옮겨|넘겨)/;
 const BLOCK = /막혔|막혀|막힘|멈췄|멈춰\s?있/;
 const WAIT = /(?:답장|답변|답|회신|연락)(?:을|를|이|도)?\s*(?:아직\s*)?(?:기다|안\s*왔|안\s*와|못\s*받|없)/;
-const NOT_YET = /(?:안|못)\s*(?:보냈|끝|했|됐|올렸|만들)|예정이/;
-const ENDED = /끝났|끝냈|끝남|완료(?!\s*(?:하기|할|해야|예정))|다\s?했|마쳤/;
 const ANSWERED = /(?:답장|답변|답|회신|연락)(?:이|도)?\s*왔/;
-const READY = /다\s*만들었|완성(?:했|됐)/;
-const SENT = /보냈|발송했|전달했|올렸|게시했|제출했|넘겼|전송했/;
-const PAST = /[했났냈렸쳤왔갔됐웠았었봤썼](?:어|음|습니다|고|다|네|지)?(?:요|고요)?\s*$/;
+// 안 했거나 덜 했거나 묻는 말. 이런 말이 하나라도 있으면 끝낸 일로 보지 않는다.
+const NOT_DONE = /(?:^|\s)(?:안|못|덜|아직|거의|반만|절반)(?=\s)|(?:^|\s)(?:안|못|덜)\s?(?:보냈|끝|했|됐|올렸|만들)|거의\s|못\s?[했하]|지\s*(?:않|못)|깜빡|까먹|잊[었어]|시작|하다|[?？]/;
+const ENDED = new RegExp(`(?:끝났|끝냈|마쳤|다\\s?했|다\\s?됐|완료(?:했|됐)?|끝남)${END}`);
+const READY = new RegExp(`(?:다\\s*만들었|완성(?:했|됐))${END}`);
+const SENT = new RegExp(`(?:보냈|발송했|전달했|올렸|게시했|제출했|넘겼|전송했)${END}`);
+const DID = new RegExp(`(?:(?:${ACTION})(?:을|를|도|은|는)?\\s?(?:다\\s?)?했|(?:썼|봤|만들었|고쳤|받았|찍었|골랐|바꿨|정했|넣었|잡았|만났|챙겼|맡겼|적었|읽었|뽑았|샀|팔았|돌렸|붙였|옮겼))${END}`);
+// 「생겼어」「도착했어」처럼 끝났다는 말인지 알 수 없는 지난 일
+const PAST = new RegExp(`[했났냈렸쳤왔갔됐혔웠았었겼]${END}`);
+// 「오늘 세 가지 진행합니다」처럼 목록을 여는 말, 「오늘은 딱히 없어」처럼 할 일이 없다는 말
+const OPENING = /^(?:오늘(?:은)?\s*)?(?:다음|아래)?\s*(?:할\s*(?:일|것|거)\s*)?(?:(?:두|세|네|다섯|몇|\d+)\s?가지)?(?:은|는|를|을)?\s*(?:다음과\s같\S*|(?:진행|처리)\S*|(?:이야|예요|입니다)|(?:딱히|별로|특별히)?\s*없\S*)?$/;
 const ASK_OTHER = /\s*(?:좀\s*)?(?:맡겨|시켜|부탁(?:해|하)?|하라고\s*(?:해|전해)|해\s?달라고\s*(?:해|전해)?)(?:\s*(?:줘|주세요|요|드려|놔))*\s*$/;
 
+// 「거래처에 보냈어」의 거래처처럼, 어디로 갔는지를 말하는 낱말은 일 이름이 아니다.
+const PLACE = /(?:^|\s)\S+(?:에게|한테|께|에)(?=\s|$)/g;
 const PARTICLE = /(?:에서|한테|에게|까지|부터|으로|이랑|은|는|이|가|을|를|도|의|에|로|와|과|만)$/;
 const IGNORED = new Set(['어제', '그제', '아까', '방금', '오늘', '오전', '오후', '이제', '일단', '메일', '카톡', '메일로', '카톡으로', '잔디로', '문자로', '드디어', '아직', '보낸']);
 
@@ -103,32 +114,55 @@ function trimFiller(text) {
   return rest;
 }
 
+// 「ㄹ」이 원래 있는 동사. 나머지는 「고를」「지울」처럼 「ㄹ」을 떼면 된다.
+const RIEUL = /(?:만들|들|팔|열|걸|풀|돌|놀|물|달|밀)$/;
+// 「고를 거야」→「고르기」, 「찍을게」→「찍기」
+function nounForm(word) {
+  if (RIEUL.test(word)) return `${word}기`;
+  if (word.length > 1 && word.endsWith('을')) return `${word.slice(0, -1)}기`;
+  const code = word.charCodeAt(word.length - 1) - 0xAC00;
+  return code >= 0 && code <= 11171 && code % 28 === 8
+    ? `${word.slice(0, -1)}${String.fromCharCode(0xAC00 + code - 8)}기` : null;
+}
+
 // 「포장재 발주부터 해야 될 것 같고요」를 「포장재 발주」로 줄인다.
 export function toTitle(text) {
-  const rest = trimFiller(text).replace(/[\s,.]+$/, '');
+  const rest = trimFiller(text).replace(/[\s,.]+$/, '').replace(/(?:을|를|도|부터)?\s(?:좀|먼저)(?=\s)/, '').replace(/\s하고$/, '');
   for (const [join, plan, noun] of VERBS) {
     const forms = [join, plan].filter(Boolean).join('|');
     const found = new RegExp(`(^|\\s)(?:${forms})${TAIL}`).exec(rest);
     if (found && found.index > 0) return `${rest.slice(0, found.index)} ${noun}`.replace(/(?:을|를)\s/, (mark) => mark).trim();
   }
   const did = new RegExp(`\\s*(?:하고|하기|하려고|하자|할|해야|해|합니다|한다)${TAIL}`).exec(rest);
+  if (!did) {
+    const going = /^(.*\s)(\S*[가-힣])\s?(?:고|게|거|계획|예정)(?:요|야|예요|이야|이에요|입니다)?$/.exec(rest);
+    if (going && rest.endsWith('고') && !NOT_VERB.test(`${going[2]}고`)) return `${going[1]}${going[2]}기`;
+    const noun = going && nounForm(going[2]);
+    if (noun) return `${going[1]}${noun}`;
+  }
   const short = did && did.index > 1 ? rest.slice(0, did.index).replace(/(?:을|를|부터|도)?(?:\s*(?:좀|먼저))?$/, '') : rest;
   return (short || rest).trim();
 }
 
-function clauses(text) {
+function clauses(text, who) {
   const lines = text.replace(/\r/g, '').split('\n')
     .flatMap((line) => line.split(/\s(?=\d{1,2}[.)]\s)/))
     .map((line) => line.replace(BULLET, ''))
-    .flatMap((line) => line.split(/[.!?]+(?=\s|$)/));
+    .flatMap((line) => line.split(/(?<=[?？])\s+|[.!]+(?=\s|$)/));
   const parts = [];
   for (const line of lines) {
     // 사람 이름으로 시작한 줄은 이어지는 일도 그 사람 일이다. 그래서 줄 번호를 함께 남긴다.
     const group = {};
-    const marked = line.replace(SENTENCE_END, '$1\u0001').replace(SPLIT_AFTER_VERB, '$1\u0002').replace(SPLIT_AFTER_COMMA, '$1\u0002');
+    const marked = who.before(line)
+      // 「제안서랑 재고 확인 둘 다 끝났어」
+      .replace(/(\S+?)(?:이랑|랑|하고|와|과)\s+([^.,]+?)\s+(?:둘\s?다|모두|전부|다)\s+((?:끝났|끝냈|보냈|했)\S*)/g, '$1 $3\u0001$2 $3')
+      .replace(SENTENCE_END, '$1\u0001').replace(SPLIT_AFTER_ACTION, '$1\u0002')
+      .replace(SPLIT_AFTER_VERB, (all, word) => (NOT_VERB.test(word) ? all : `${word}\u0002`)).replace(SPLIT_AFTER_COMMA, '$1\u0002');
     for (const piece of marked.split(/[\u0001\u0002]/)) {
-      const clean = piece.trim();
-      if (!trimFiller(clean)) continue;
+      // 「예산 조정하는 거고」→「예산 조정하기」
+      const clean = piece.replace(BULLET, '').trim()
+        .replace(/드는\s?거\S*$/, '들기').replace(/는\s?(?:거|것|일)(?:고|야|예요|이고|입니다|이에요)?(?:요)?$/, '기');
+      if (OPENING.test(clean) || !trimFiller(clean)) continue;
       // 「답 왔어 끝났어」처럼 뒤에 남은 말만 있으면 앞말에 붙인다.
       if (parts.length && /^(?:다\s*)?(?:끝났|끝냈|완료)\S*$/.test(clean)) parts.at(-1).text += ` ${clean}`;
       else parts.push({ text: clean, group });
@@ -158,7 +192,8 @@ export function findTask(text, tasks) {
   }).filter(({ score }) => score >= 0.5).sort((left, right) => right.score - left.score || right.cover - left.cover);
   const [best, next] = scored;
   if (!best) return { task: null, choices: [] };
-  const clear = !next || best.score - next.score >= 0.2 || (best.cover > 0.95 && next.cover < 0.95);
+  // 「부산 견적서」로 「호텔 견적서」를 끝내지 않도록, 말한 낱말이 모두 들어 있을 때만 바로 고른다.
+  const clear = best.score === 1 && (!next || next.score < 1 || (best.cover > 0.95 && next.cover < 0.95));
   return clear ? { task: best.task, choices: [] } : { task: null, choices: scored.slice(0, 5).map(({ task }) => task) };
 }
 
@@ -168,6 +203,8 @@ function nameFinder(names) {
   const full = (form) => forms.find(([short]) => short === form)?.[1] || null;
   const title = '(?:이|씨|님)?(?:\\s*(?:팀장|과장|대리|대표)님?)?';
   return {
+    // 「… 하고 길동이는 …」은 이름 앞에서 나눈다.
+    before: (text) => text.replace(new RegExp(`(고|[,，])\\s+(?=(?:${any})${title}\\s*(?:은|는|한테|에게|께)\\s)`, 'g'), '$1\u0001'),
     // 「길동은 …」, 「길동: …」
     topic(text) {
       const found = new RegExp(`^(${any})${title}\\s*(?:은|는|:)\\s+`).exec(text);
@@ -191,16 +228,19 @@ function nameFinder(names) {
  */
 export function readSaying(text, { today, me, manager = false, names = [], tasks = [] }) {
   const who = nameFinder(names);
-  return clauses(String(text || '')).map(({ text: said, group }) => {
+  const items = clauses(String(text || ''), who).map(({ text: said, group }, index) => {
     let rest = trimFiller(said);
     const asked = who.asked(rest);
     const topic = asked || who.topic(rest);
     if (topic) { rest = topic.rest; group.name = topic.name; }
+    // 「금요일까지 보내라고 해 줘」→「금요일까지 보내기」
+    rest = rest.replace(/([가-힣])라고\s*(?:좀\s*)?(?:해|전해|말해)(?:\s?(?:줘|주세요))?\s*$/, '$1기');
     const assignee = topic?.name || group.name || me;
     const others = assignee !== me;
     if (others && !manager) return { op: 'none', said, message: '다른 사람의 일은 대표만 맡길 수 있습니다' };
 
-    const pool = topic || group.name ? tasks.filter((task) => task.assignee === assignee) : tasks;
+    const mine = /^(?:내가|제가|나는|저는)\s/.test(said);
+    const pool = topic || group.name || mine ? tasks.filter((task) => task.assignee === assignee) : tasks;
     const change = (op, subject, extra = {}) => {
       const { task, choices } = findTask(subject, pool);
       if (task) return { op, said, id: task.id, task: task.task, assignee: task.assignee, ...extra };
@@ -211,6 +251,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       ? { op, said, id: null, choices: pool.slice(0, 30), ...extra }
       : { op: 'none', said, message: '목록에서 맞는 일을 찾지 못했습니다' });
 
+    if (KEEP.test(rest)) return { op: 'none', said, message: '그대로 둡니다' };
     if (REMOVE.test(rest)) {
       if (!manager) return { op: 'none', said, message: '지우는 것은 대표만 할 수 있습니다' };
       return change('remove', rest.replace(new RegExp(`(?:${REMOVE.source}).*$`), '')) || lost('remove');
@@ -230,25 +271,25 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       const words = rest.slice(0, WAIT.exec(rest).index).trim().split(/\s+/).filter(Boolean);
       const last = (words.pop() || '').replace(/(?:한테서?|에게서?|에서|의)$/, '');
       const note = who.word(last) || last.replace(/(?:이|가|은|는)$/, '') || '상대';
+      // 「보냈고 답 기다리는 중」처럼 일 이름 없이 이어진 말은 앞의 일에 붙은 말이다.
+      if (index && !keywords(words.join(' ')).length) return { op: 'none', said, message: '앞에 적은 일과 이어진 말로 봤습니다' };
       return change('wait', words.join(' '), { note }) || lost('wait', { note });
     }
-    if (NOT_YET.test(rest) && !ENDED.test(rest.replace(NOT_YET, ''))) {
-      return { op: 'none', said, message: '아직 안 한 일이라 그대로 둡니다' };
-    }
     const ended = ENDED.test(rest);
-    if (ANSWERED.test(rest) && !ended) return { op: 'none', said, message: '다 된 일이면 「끝났어」까지 적어 주세요' };
-    if (READY.test(rest)) {
-      const ready = change('ready', rest.replace(new RegExp(`(?:${READY.source}).*$`), ''));
-      if (ready) return ready;
-    }
-    if (ended || SENT.test(rest) || PAST.test(rest)) {
-      const op = SENT.test(rest) && !ended ? 'sent' : 'done';
+    const did = ended || READY.test(rest) || SENT.test(rest) || DID.test(rest);
+    if (/[?？]\s*$/.test(rest)) return { op: 'none', said, message: '묻는 말이라 넣지 않습니다' };
+    if ((did || PAST.test(rest)) && NOT_DONE.test(rest)) return { op: 'none', said, message: '아직 안 끝난 일로 읽혀 그대로 둡니다' };
+    if (!did && PAST.test(rest)) return { op: 'none', said, message: '다 된 일이면 「끝났어」까지 적어 주세요' };
+    if (did) {
+      const op = READY.test(rest) ? 'ready' : SENT.test(rest) && !ended ? 'sent' : 'done';
       const subject = (ANSWERED.test(rest) ? rest.replace(/\s\S+(?:에서|한테서?|에게서?)\s.*$/, '') : rest)
         .replace(/(?:메일|카톡|문자|잔디)(?:로|으로)/g, ' ')
-        .replace(new RegExp(`\\s*(?:${ENDED.source}|${SENT.source}).*$`), '').replace(/\s+\S*[했았었]\S*\s*$/, '');
-      const found = change(op, subject, { note: said });
-      if (found) return found;
-      const title = readDate(trimFiller(subject).replace(/^(?:어제|그제|아까|방금)\s*/, ''), today).rest.replace(/(?:은|는|이|가|을|를)$/, '');
+        .replace(new RegExp(`\\s*(?:${[ENDED, READY, SENT].map(({ source }) => source).join('|')})`), '')
+        .replace(/\s+(?:다\s)?\S*[했았었썼봤렸쳤꿨겼샀]\S*\s*$/, '').replace(/^\s*(?:어제|그제|아까|방금)\s+/, '').trim();
+      const title = readDate(trimFiller(subject), today).rest.replace(/(?:은|는|이|가|을|를)$/, '');
+      const found = change(op, subject.replace(PLACE, ' '), { note: said });
+      // 비슷한 일이 있어도 그 일이 아닐 수 있다. 그때는 끝낸 일로 새로 남길 수 있게 제목을 함께 준다.
+      if (found) return found.choices && title && op !== 'ready' ? { ...found, title } : found;
       // 목록에 없던 일은 끝낸 일로 새로 적는다.
       if (title) return { op: 'create', said, task: title, assignee, done: true, note: said };
       return lost('done', { note: said });
@@ -256,7 +297,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
 
     const when = readDate(rest, today);
     const task = toTitle(when.rest);
-    if (!task) return { op: 'none', said, message: '할 일을 읽지 못했습니다' };
+    if (!task || new RegExp(`^(?:${ACTION})$`).test(task)) return { op: 'none', said, message: '무엇을 하는지 함께 적어 주세요' };
     const same = tasks.find((item) => item.assignee === assignee && letters(item.task) === letters(task));
     if (same) return { op: 'none', said, task, message: '이미 목록에 있는 일입니다' };
     return {
@@ -265,4 +306,22 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       ...(when.until ? { due_date: when.date } : {}),
     };
   });
+  return withoutRepeats(items);
+}
+
+// 같은 일을 두 번 말하면 한 번만 넣는다. 보냈고 끝났다고 하면 끝난 것으로 본다.
+function withoutRepeats(items) {
+  const last = ['done', 'sent', 'ready', 'remove'];
+  const kept = [];
+  for (const item of items) {
+    const twin = item.op === 'none' ? null : kept.find((other) => (item.op === 'create'
+      ? other.op === 'create' && other.assignee === item.assignee && letters(other.task) === letters(item.task)
+      : item.id && other.id === item.id && (other.op === item.op || last.includes(other.op) || last.includes(item.op))));
+    if (!twin) kept.push(item);
+    else {
+      if (item.op === 'done' && ['sent', 'ready'].includes(twin.op)) twin.op = 'done';
+      kept.push({ op: 'none', said: item.said, task: item.task, message: '위에 같은 일이 있습니다' });
+    }
+  }
+  return kept;
 }

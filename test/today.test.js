@@ -81,7 +81,7 @@ describe('오늘 화면', () => {
     expect(write.mock.calls[0][0]).toBe('/team/today/say');
     expect(sent(write)).toEqual({ date: DATE, items: [
       { op: 'create', task: '배너 글자 수정' }, { op: 'create', task: '견적서 쓰기' }, { op: 'create', task: '사진 고르기' },
-      { op: 'done', id: '1', note: '재고 확인 끝났어' },
+      { op: 'done', id: '1', note: '재고 확인 끝났어', task: '재고 확인', assignee: '가' },
     ] });
     expect([box.value, status()]).toEqual(['', '4건을 넣었습니다.']);
     expect(fetcher.mock.calls.filter(([, options]) => !options)).toHaveLength(2);
@@ -98,7 +98,7 @@ describe('오늘 화면', () => {
     pick.dispatchEvent(new Event('change'));
     expect(go.disabled).toBe(false);
     await press('이대로 넣기 (1건)');
-    expect(sent(write).items).toEqual([{ op: 'sent', id: '2', note: '견적서 보냈어' }]);
+    expect(sent(write).items).toEqual([{ op: 'sent', id: '2', note: '견적서 보냈어', task: '카페 견적서', assignee: '가' }]);
     expect([box.value, box.readOnly, root.querySelectorAll('.today-draft li').length]).toEqual(['견적서 보냈어', false, 1]);
     expect(root.querySelector('[data-say] [data-form-error]').textContent).toBe('방금 넣은 일입니다');
   });
@@ -111,7 +111,7 @@ describe('오늘 화면', () => {
     speak(root, '철수한테 금요일까지 견적서 맡겨 줘. 철수는 창고 계약 끝났어');
     await press('이대로 넣기 (2건)');
     expect(sent(write).items).toEqual([
-      { op: 'create', task: '견적서', assignee: '김철수', due_date: '2026-12-18' }, { op: 'done', id: '8', note: '철수는 창고 계약 끝났어' },
+      { op: 'create', task: '견적서', assignee: '김철수', due_date: '2026-12-18' }, { op: 'done', id: '8', note: '철수는 창고 계약 끝났어', task: '창고 계약', assignee: '김철수' },
     ]);
   });
 
@@ -119,20 +119,36 @@ describe('오늘 화면', () => {
     const write = vi.fn(async () => reply({ ok: true }));
     const { press, status, root } = await mount(payload({ top: [task('1', { stage: 'working' })], waiting: [task('2')] }), { write });
     await press('끝났어요');
-    expect(sent(write).items).toEqual([{ op: 'done', id: '1' }]);
+    expect(sent(write).items).toEqual([{ op: 'done', id: '1', task: '일 1', assignee: '가' }]);
     expect(status()).toBe('끝냈습니다: 일 1');
     await press('방금 끝낸 일 되돌리기: 일 1');
-    expect(JSON.parse(write.mock.calls[1][1].body)).toEqual({
-      flow_stage: 'working', destination: '메일', dispatch_record: null, reaction_note: null, ready: false,
-    });
+    expect(JSON.parse(write.mock.calls[1][1].body).items).toEqual([
+      { op: 'undo', id: '1', task: '일 1', assignee: '가', stage: 'working', ready: false, destination: '메일' },
+    ]);
     expect(root.querySelector('.today-undo')).toBeNull();
     await press('오늘 하기');
     expect(JSON.parse(write.mock.calls[2][1].body).ids).toEqual(['2', '1']);
   });
 
+  test('비슷한 일이 있어도 목록에 없던 일로 남길 수 있고, 남이 기다리는 일은 먼저 묻는다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, press } = await mount(payload({ top: [task('1', { task: '호텔 견적서', blocks_others: true })] }), { write });
+    speak(root, '부산 견적서 끝났어');
+    const pick = root.querySelector('.today-draft select');
+    expect([...pick.options].map(({ textContent }) => textContent)).toEqual(['어느 일인지 골라 주세요', '호텔 견적서', '목록에 없던 일: 부산 견적서']);
+    pick.value = 'new';
+    pick.dispatchEvent(new Event('change'));
+    await press('이대로 넣기 (1건)');
+    expect(sent(write).items).toEqual([{ op: 'create', task: '부산 견적서', done: true, note: '부산 견적서 끝났어' }]);
+    const ask = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+    await press('끝났어요');
+    expect([ask.mock.calls.length, write.mock.calls.length]).toEqual([1, 1]);
+    ask.mockRestore();
+  });
+
   test('고치다 저장하지 못하면 접힌 칸을 열어 그 자리를 알려 준다', async () => {
     const write = vi.fn(async () => reply({ error: { message: '나갈 곳을 정해 주세요.', field: 'destination' } }, 422));
-    const { root, press } = await mount(payload({ top: [task('1')] }), { write });
+    const { root, press } = await mount(payload({ ...manager, top: [task('1')] }), { write, role: 'owner' });
     await press('고치기');
     const form = root.querySelector('[data-detail]');
     expect(document.activeElement).toBe(form.elements.task);
@@ -163,7 +179,7 @@ describe('오늘 화면', () => {
     const write = vi.fn(async () => reply({ ok: true }));
     const { press } = await mount(payload({ unsent: [task('7', { ready_at: '2026-12-14T00:00:00Z' })] }), { write });
     await press('내보냈어요');
-    expect(sent(write).items).toEqual([{ op: 'sent', id: '7' }]);
+    expect(sent(write).items).toEqual([{ op: 'sent', id: '7', task: '일 7', assignee: '가' }]);
   });
 
   test('사용자가 적은 글은 글자로만 보인다', async () => {
@@ -200,6 +216,8 @@ describe('오늘 화면', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(JSON.parse(write.mock.calls[0][1].body)).not.toHaveProperty('due_date');
+    // 서버는 팀원이 보낸 제목을 받지 않고 저장 전체를 거절한다.
+    expect(JSON.parse(write.mock.calls[0][1].body)).not.toHaveProperty('task');
   });
 
   test('로그아웃하면 앞 사람의 목록을 바로 지운다', async () => {
