@@ -136,8 +136,13 @@ describe('오늘 화면', () => {
     speak(root, '부산 견적서 끝났어');
     const pick = root.querySelector('.today-draft select');
     expect([...pick.options].map(({ textContent }) => textContent)).toEqual(['어느 일인지 골라 주세요', '호텔 견적서', '목록에 없던 일, 끝낸 일로 남기기: 부산 견적서']);
+    const facts = () => root.querySelector('.today-draft-facts').textContent;
+    pick.value = '1';
+    pick.dispatchEvent(new Event('change'));
+    expect(facts()).toBe('기다리던 사람의 일도 풀립니다');
     pick.value = 'new';
     pick.dispatchEvent(new Event('change'));
+    expect(facts()).toBe('');
     await press('이대로 넣기 (1건)');
     expect(sent(write).items).toEqual([{ op: 'create', task: '부산 견적서', done: true, note: '부산 견적서 끝났어' }]);
     const ask = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);

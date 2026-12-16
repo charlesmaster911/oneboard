@@ -66,6 +66,29 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('상세페이지는 영희 답 기다려. 상세페이지는 금요일로 미뤄 줘').map(({ op }) => op)).toEqual(['wait', 'move']);
   });
 
+  test('엇갈린 말은 몇 번을 되풀이해도 넣지 않는다', () => {
+    const [end, drop, put] = ['제안서 끝났어', '제안서 지워 줘', '제안서 내일로 미뤄 줘'];
+    for (const said of [[end, drop, drop], [drop, end, drop], [drop, drop, end], [drop, put, drop], [end, end, drop, drop]]) {
+      expect(boss(said.join('. ')).every(({ op }) => op === 'none'), said.join()).toBe(true);
+    }
+    expect(boss(`${drop}. ${drop}. ${drop}`).map(({ op }) => op)).toEqual(['remove', 'none', 'none']);
+    expect(boss('제안서 내일로 미뤄 줘. 제안서 금요일로 미뤄 줘. 제안서 내일로 미뤄 줘').every(({ op }) => op === 'none')).toBe(true);
+  });
+
+  test('한 글자나 숫자가 우연히 들어간 일은 바로 고르지 않는다', () => {
+    const only = (title) => [{ id: '1', task: title, assignee: '홍길동' }];
+    for (const [text, title] of [['1 지워 줘', '10월 정산'], ['1차 정산 지워 줘', '11차 정산'], ['A 지워 줘', 'A 계약서'], ['정산 1 지워 줘', '정산 12']]) {
+      expect(boss(text, only(title))[0].id ?? null, text).toBeNull();
+    }
+    expect(boss('10월 정산 지워 줘', only('10월 정산'))[0]).toMatchObject({ op: 'remove', id: '1' });
+    expect(boss('A 계약서 지워 줘', only('A 계약서'))[0]).toMatchObject({ op: 'remove', id: '1' });
+  });
+
+  test('오늘 목록에 있는 일도 다른 날 것은 새로 넣는다', () => {
+    expect(boss('재고 확인')[0].op).toBe('none');
+    expect(boss('내일 재고 확인')[0]).toMatchObject({ op: 'create', date: '2026-12-17' });
+  });
+
   test('날짜는 말한 대로만 넣고, 까지라고 할 때만 기한으로 본다', () => {
     expect(brief(boss('내일 거래처에 샘플 메일 보내기'))).toEqual([{ op: 'create', task: '거래처에 샘플 메일 보내기', assignee: '홍길동', date: '2026-12-17' }]);
     expect(brief(boss('금요일까지 배너 수정'))).toEqual([{ op: 'create', task: '배너 수정', assignee: '홍길동', due_date: '2026-12-18' }]);

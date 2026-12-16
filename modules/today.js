@@ -332,6 +332,7 @@ export function installToday({
       // 고른 순간 화면에 보인 제목과 담당을 붙잡아 둔다.
       const { task, assignee } = item.choices.find(({ id }) => id === pick.value) || {};
       Object.assign(item, { id: pick.value || null, task, assignee });
+      setText(pick.closest('li').querySelector('.today-draft-facts'), draftFacts(item));
       checkDraft();
     });
     return pick;

@@ -181,20 +181,29 @@ function keywords(text) {
   }).filter((word) => (word.length >= 2 ? !IGNORED.has(word) : word && !'좀다더그이저둘안못왜또꼭잘건것거'.includes(word)));
 }
 
+// 「1차」가 「11차」에, 「A」가 「AS」에 걸리지 않게, 숫자는 이어진 숫자까지, 한 글자는 낱말째로 견준다.
+function mentions(task, word) {
+  if (word.length === 1) return keywords(task).includes(word);
+  const title = letters(task);
+  return /^\d|\d$/.test(word)
+    ? new RegExp(`${/^\d/.test(word) ? '(?<!\\d)' : ''}${word}${/\d$/.test(word) ? '(?!\\d)' : ''}`).test(title)
+    : title.includes(word);
+}
+
 // 말한 일과 같은 일을 찾는다. 하나로 좁혀지지 않으면 고르게 한다.
 export function findTask(text, tasks) {
   const words = keywords(text);
   const total = words.reduce((sum, word) => sum + word.length, 0);
   if (!total) return { task: null, choices: [] };
   const scored = tasks.map((task) => {
-    const title = letters(task.task);
-    const hit = words.filter((word) => title.includes(word)).reduce((sum, word) => sum + word.length, 0);
-    return { task, score: hit / total, cover: hit / (title.length || 1) };
+    const hit = words.filter((word) => mentions(task.task, word)).reduce((sum, word) => sum + word.length, 0);
+    return { task, score: hit / total, cover: hit / (letters(task.task).length || 1) };
   }).filter(({ score }) => score >= 0.5).sort((left, right) => right.score - left.score || right.cover - left.cover);
   const [best, next] = scored;
   if (!best) return { task: null, choices: [] };
   // 「부산 견적서」로 「호텔 견적서」를 끝내지 않도록, 말한 낱말이 모두 들어 있을 때만 바로 고른다.
-  const clear = best.score === 1 && (!next || next.score < 1 || (best.cover > 0.95 && next.cover < 0.95));
+  // 한 글자만 말했으면 우연히 맞을 수 있어 고르게 한다.
+  const clear = total > 1 && best.score === 1 && (!next || next.score < 1 || (best.cover > 0.95 && next.cover < 0.95));
   return clear ? { task: best.task, choices: [] } : { task: null, choices: scored.slice(0, 5).map(({ task }) => task) };
 }
 
@@ -303,11 +312,12 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     const when = readDate(rest, today);
     const task = toTitle(when.rest);
     if (!task || new RegExp(`^(?:${ACTION})$`).test(task)) return { op: 'none', said, message: '무엇을 하는지 함께 적어 주세요' };
-    const same = tasks.find((item) => item.assignee === assignee && letters(item.task) === letters(task));
+    const later = when.date && !when.until && when.date > today;
+    const same = !later && tasks.find((item) => item.assignee === assignee && letters(item.task) === letters(task));
     if (same) return { op: 'none', said, task, message: '이미 목록에 있는 일입니다' };
     return {
       op: 'create', said, task, assignee,
-      ...(when.date && !when.until && when.date > today ? { date: when.date } : {}),
+      ...(later ? { date: when.date } : {}),
       ...(when.until ? { due_date: when.date } : {}),
     };
   });
@@ -315,30 +325,32 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
 }
 
 // 같은 일을 두 번 말하면 한 번만 넣는다. 보냈고 끝났다고 하면 끝난 것으로 본다.
-// 지우라면서 끝났다고 하는 것처럼 말이 엇갈리면 어느 쪽도 넣지 않는다.
+// 지우라면서 끝났다고 하는 것처럼 말이 엇갈리면, 몇 번을 말했든 어느 쪽도 넣지 않는다.
 function withoutRepeats(items) {
   const progress = ['ready', 'sent', 'done'];
-  const kept = [];
+  const kind = (item) => (progress.includes(item.op) ? 'progress' : item.op);
   const skip = (item, message) => Object.assign(item, { op: 'none', message });
+  const groups = new Map();
   for (const item of items) {
-    kept.push(item);
-    if (item.op === 'none') continue;
-    const twins = kept.filter((other) => other !== item && other.op !== 'none' && (item.op === 'create'
-      ? other.op === 'create' && other.assignee === item.assignee && (other.date || '') === (item.date || '') && letters(other.task) === letters(item.task)
-      : item.id && other.id === item.id));
-    for (const twin of twins) {
-      if (item.op === 'create') {
-        if (item.done) Object.assign(twin, { done: true, note: item.note });
+    if (item.op === 'none' || (item.op !== 'create' && !item.id)) continue;
+    const key = item.op === 'create' ? [item.assignee, item.date, letters(item.task)].join('|') : item.id;
+    groups.set(key, [...(groups.get(key) || []), item]);
+  }
+  for (const group of groups.values()) {
+    const kinds = new Set(group.map(kind));
+    const days = new Set(group.filter(({ op }) => op === 'move').map(({ date }) => date));
+    if (days.size > 1 || (kinds.size > 1 && (kinds.has('remove') || kinds.has('progress')))) {
+      for (const item of group) skip(item, '같은 일에 말이 엇갈립니다. 하나만 적어 주세요');
+      continue;
+    }
+    for (const one of kinds) {
+      const [first, ...again] = group.filter((item) => kind(item) === one);
+      for (const item of again) {
+        if (item.done) Object.assign(first, { done: true, note: item.note });
+        if (progress.indexOf(item.op) > progress.indexOf(first.op)) first.op = item.op;
         skip(item, '위에 같은 일이 있습니다');
-      } else if (twin.op === item.op && twin.date === item.date) skip(item, '위에 같은 일이 있습니다');
-      else if (progress.includes(twin.op) && progress.includes(item.op)) {
-        if (progress.indexOf(item.op) > progress.indexOf(twin.op)) twin.op = item.op;
-        skip(item, '위에 같은 일이 있습니다');
-      } else if (twin.op === item.op || [...progress, 'remove'].some((op) => op === twin.op || op === item.op)) {
-        for (const each of [twin, item]) skip(each, '같은 일에 말이 엇갈립니다. 하나만 적어 주세요');
       }
-      if (item.op === 'none') break;
     }
   }
-  return kept;
+  return items;
 }
