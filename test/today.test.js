@@ -184,8 +184,10 @@ describe('오늘 화면', () => {
       speak(root, `[CHC] ${title}\n재고 확인`);
       expect(root.querySelectorAll('.today-draft li:not(.today-signed)').length, title).toBe(2);
     }
-    speak(root, '오늘 두 가지 진행합니다\n재고 확인');
-    expect(root.querySelectorAll('.today-draft li')).toHaveLength(1);
+    for (const opening of ['오늘 두 가지 진행합니다', '오늘 두 가지 진행합니다:', '오늘 할 일 없어요~', '오늘 할 일 처리할 예정입니다.', '진행 중!']) {
+      speak(root, `${opening}\n재고 확인`);
+      expect(root.querySelectorAll('.today-draft li').length, opening).toBe(1);
+    }
   });
 
   test('인수인계 기록을 못 읽으면 비어 있다고 하지 않는다', async () => {
