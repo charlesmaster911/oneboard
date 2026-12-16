@@ -171,12 +171,12 @@ function clauses(text, who) {
   return parts;
 }
 
-// 글자와 숫자만 남긴다. 「1/2인치」와 「12인치」가 같아지지 않게 숫자와 숫자 사이는 점으로 남긴다.
-const letters = (text) => String(text || '').toLowerCase()
-  .replace(/(\d)[^0-9a-z가-힣]+(?=\d)/g, '$1.').replace(/[^0-9a-z가-힣.]|(?<!\d)\.|\.(?!\d)/g, '');
+// 글자와 숫자만 남긴다. 「1/2인치」와 「12인치」가 같아지지 않게 숫자와 숫자 사이는 적힌 그대로 둔다.
+const letters = (text) => String(text || '').toLowerCase().replace(/\s+/g, ' ')
+  .replace(/(?<!\d[^0-9a-z가-힣]*)[^0-9a-z가-힣]|[^0-9a-z가-힣](?![^0-9a-z가-힣]*\d)/g, '');
 
 function keywords(text) {
-  return text.split(/[\s,·/()]+/).map((word) => {
+  return text.split(/\s+|(?<!\d)[,·/()]+|[,·/()]+(?!\d)/).map((word) => {
     const bare = word.replace(PARTICLE, '');
     return letters(bare.length >= 2 ? bare : word);
   // 「A 계약서」와 「B 계약서」를 가르는 한 글자도 본다.
@@ -188,7 +188,7 @@ function mentions(task, word) {
   if (word.length === 1) return keywords(task).includes(word);
   const title = letters(task);
   return /^\d|\d$/.test(word)
-    ? new RegExp(`${/^\d/.test(word) ? '(?<![\\d.])' : ''}${word.replaceAll('.', '\\.')}${/\d$/.test(word) ? '(?![\\d.])' : ''}`).test(title)
+    ? new RegExp(`${/^\d/.test(word) ? '(?<!\\d[^0-9a-z가-힣]*)' : ''}${word.replace(/[^0-9a-z가-힣]/g, '\\$&')}${/\d$/.test(word) ? '(?![^0-9a-z가-힣]*\\d)' : ''}`).test(title)
     : title.includes(word);
 }
 

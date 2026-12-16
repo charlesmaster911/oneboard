@@ -100,6 +100,19 @@ describe('말로 적은 글 읽기', () => {
     }
   });
 
+  test('서로 다른 제목끼리는 어떤 짝으로 놓아도 바로 고르지 않고, 제 이름으로는 바로 고른다', () => {
+    const titles = ['1/2인치 호스', '1.2인치 호스', '1 2인치 호스', '12인치 호스', '1-2인치 호스', '2인치 호스', '1인치 호스', '1,200개 발주', '1.200개 발주', '200개 발주',
+      '12/24 납품', '1/24 납품', '24 납품', 'A 계약서', 'B 계약서', 'AS 계약서', 'A1 계약서', 'A12 계약서', '1차 정산', '11차 정산', '1월 정산', '10월 정산'];
+    const only = (title) => [{ id: '1', task: title, assignee: '김철수' }];
+    for (const said of titles) {
+      for (const title of titles) {
+        for (const end of ['지워 줘', '끝났어']) {
+          expect(Boolean(boss(`${said} ${end}`, only(title))[0].id), `${said} ${end} → ${title}`).toBe(said === title);
+        }
+      }
+    }
+  });
+
   test('오늘 목록에 있는 일도 다른 날 것은 새로 넣는다', () => {
     expect(boss('재고 확인')[0].op).toBe('none');
     expect(boss('내일 재고 확인')[0]).toMatchObject({ op: 'create', date: '2026-12-17' });
