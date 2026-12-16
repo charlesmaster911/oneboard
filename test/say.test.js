@@ -113,6 +113,49 @@ describe('말로 적은 글 읽기', () => {
     }
   });
 
+  const listed = (...pairs) => pairs.map(([task, assignee = '홍길동'], index) => ({ id: String(index + 1), task, assignee }));
+
+  test('뜻이 다른 제목은 바로 고르지 않는다', () => {
+    for (const [said, title] of [['1 / 2인치 호스 발주', '1 2인치 호스 발주'], ['배합비 1 : 2 테스트', '배합비 2 : 1 테스트'], ['3 + 1 행사 등록', '3 - 1 행사 등록'],
+      ['택배 1 + 1 행사 등록', '택배 1 행사 등록'], ['냉동실 -18도 점검', '냉동실 18도 점검'], ['A-1 박스 발주', 'A1 박스 발주'], ['오전 출고 확인', '오후 출고 확인'],
+      ['견적서 메일 발송', '견적서 카톡 발송'], ['포장재 입고 확인', '포장재 미입고 확인'], ['1차 샘플 발주', '1차 샘플 발주 취소'], ['매장에서 본사로 배송', '본사에서 매장으로 배송'],
+      ['냉동고 온도 점검', '냉장고 온도 점검'], ['상품 재고 확인', '상품 재고 정리'], ['거래처에 견적서 발송', '견적서 발송']]) {
+      for (const end of ['지워 줘', '끝났어']) {
+        const items = boss(`${said} ${end}`, listed([title, '김철수']));
+        expect(items.map(({ id }) => id ?? null), `${said} ${end} → ${title}`).toEqual([null]);
+      }
+      expect(boss(`${title} 끝났어`, listed([title]))[0].id, title).toBe('1');
+    }
+    expect(boss('상품 재고 확인했어', listed(['상품 재고 정리']))[0].id ?? null).toBeNull();
+    expect(boss('포장재 발주 취소했어')[0].id ?? null).toBeNull();
+  });
+
+  test('똑같은 제목이 있으면 짧은 제목이나 남의 일보다 먼저 고른다', () => {
+    for (const [first, second] of [['오전 출고 확인', '출고 확인'], ['제주도 배송 확인', '제주 배송 확인'], ['1 2인치 호스', '1/2인치 호스'], ['10 ~ 20개 포장', '10개 포장'], ['1, 2차 납품 확인', '2차 납품 확인']]) {
+      for (const end of ['지워 줘', '끝났어']) expect(boss(`${first} ${end}`, listed([second, '김철수'], [first, '박영희']))[0].id, first + end).toBe('2');
+    }
+    const many = listed(...['1/2', '1.2', '12', '1-2', '2', '1', '1 2'].map((size) => [`${size}인치 호스`]));
+    expect(boss('1 2인치 호스 끝났어', many)[0].id).toBe('7');
+  });
+
+  test('지우는 일은 제목이 똑같지 않으면 고르게 한다', () => {
+    expect(boss('상세페이지 지워 줘')[0]).toMatchObject({ op: 'remove', id: null });
+    expect(boss('상세페이지 끝났어')[0]).toMatchObject({ op: 'done', id: '3' });
+  });
+
+  test('돌려 말하거나 고쳐 말하면 넣지 않는다', () => {
+    for (const text of ['재고 확인 지워 줘도 되는지 확인해 줘', '재고 확인 지워 줘야 할지 검토', '재고 확인 지워 줘서 고마워', '재고 확인 끝났어 아니 아직이야', '재고 확인 미룰지 검토']) {
+      expect(boss(text).map(({ op }) => op), text).toEqual(['none']);
+    }
+  });
+
+  test('제목을 말한 그대로 남긴다', () => {
+    for (const title of ['1/2 인치 호스 발주', '포장재 1/5 kg 계량', '냉동실 -18도 점검', '상품 출고', '냉동고 온도 점검', 'A-1 박스 발주']) {
+      expect(brief(boss(title)), title).toEqual([{ op: 'create', task: title, assignee: '홍길동' }]);
+    }
+    expect(boss('냉동실 -18도 점검\n냉동실 18도 점검\nA-1 박스 발주\nA1 박스 발주').every(({ op }) => op === 'create')).toBe(true);
+  });
+
   test('오늘 목록에 있는 일도 다른 날 것은 새로 넣는다', () => {
     expect(boss('재고 확인')[0].op).toBe('none');
     expect(boss('내일 재고 확인')[0]).toMatchObject({ op: 'create', date: '2026-12-17' });
@@ -136,7 +179,7 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('어제 보낸 제안서 거래처에서 좋다고 답 왔어 끝났어')).toHaveLength(1);
     expect(boss('어제 보낸 제안서 거래처에서 좋다고 답 왔어 끝났어')[0]).toMatchObject({ op: 'done' });
     expect(boss('재고 확인 끝났어 제안서 보냈어').map(({ op, id }) => [op, id])).toEqual([['done', '2'], ['sent', '1']]);
-    expect(brief(boss('은행 서류 제출했어'))).toEqual([{ op: 'create', task: '은행 서류', assignee: '홍길동', done: true, note: '은행 서류 제출했어' }]);
+    expect(brief(boss('은행 서류 제출했어'))).toEqual([{ op: 'create', task: '은행 서류 제출', assignee: '홍길동', done: true, note: '은행 서류 제출했어' }]);
   });
 
   test('아직 안 한 일을 끝난 일로 바꾸지 않는다', () => {
