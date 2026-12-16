@@ -60,10 +60,10 @@ const ASK_OTHER = /\s*(?:좀\s*)?(?:맡겨|시켜|부탁(?:해|하)?|하라고\s
 // 「거래처에 보냈어」의 거래처처럼, 어디로 갔는지를 말하는 낱말은 일 이름이 아니다.
 const PLACE = /(?:^|\s)\S+(?:에게|한테|께|에)(?=\s|$)/g;
 const PARTICLE = /(?:에서|한테|에게|까지|부터|으로|이랑|은|는|이|가|을|를|도|의|에|로|와|과|만)$/;
-const IGNORED = new Set(['어제', '그제', '아까', '방금', '오늘', '이제', '일단', '드디어', '아직', '보낸']);
+const IGNORED = new Set(['어제', '그제', '아까', '방금', '오늘', '이제', '일단', '드디어', '아직']);
 
 const DAYS = '일월화수목금토';
-const UNITS = '인치|[kK][gG]|[kKcCmM]?[mMlLgG]|리터|밀리|그램|킬로|미터|티스푼|작은술|큰술|스푼|컵|개|박스|병|판|배|잔|팩|봉|통|장|톤';
+const UNITS = '인치|[kK][gG]|[kKcCmM]?[mMlLgG]|리터|밀리리터|밀리|그램|킬로그램|킬로|파운드|온스|미터|인분|티스푼|작은술|큰술|스푼|컵|개|박스|병|판|배|잔|그릇|팩|봉지|봉|통|장|톤';
 
 function shift(date, days) {
   const day = new Date(`${date}T00:00:00Z`);
@@ -90,8 +90,16 @@ function calendarDay(today, month, day) {
 // 글 속의 날짜 하나를 읽고, 그 말을 뺀 나머지를 돌려준다.
 export function readDate(text, today) {
   const monday = shift(today, -((weekday(today) + 6) % 7));
+  const endOfMonth = (month) => shift(calendarDay(today, (month % 12) + 1, 1) || today, -1);
   const rules = [
+    [/(20\d\d)(?:-|\.\s?|년\s*)(\d{1,2})(?:-|\.\s?|월\s*)(\d{1,2})일?/, ([, year, month, day]) => {
+      const date = `${year}-${pad(month)}-${pad(day)}`;
+      return Number(month) <= 12 && Number(day) <= 31 && shift(date, 0) === date ? date : null;
+    }],
     [/(오늘|내일\s?모레|내일|모레|글피)/, ([, word]) => shift(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3 }[word] ?? 2)],
+    [/(\d{1,2})(일|주)\s?(?:뒤|후)/, ([, count, unit]) => shift(today, count * (unit === '주' ? 7 : 1))],
+    [/일주일\s?(?:뒤|후)/, () => shift(today, 7)],
+    [/다음\s?달\s*(\d{1,2})일/, ([, day]) => calendarDay(today, (Number(today.slice(5, 7)) % 12) + 1, Number(day))],
     [/(?:(이번|다음|다다음)\s?주\s*)?([월화수목금토일])요일/, ([, week, day]) => {
       const offset = (DAYS.indexOf(day) + 6) % 7;
       if (week) return shift(monday, offset + { 이번: 0, 다음: 7, 다다음: 14 }[week]);
@@ -99,19 +107,20 @@ export function readDate(text, today) {
       return date < today ? shift(date, 7) : date;
     }],
     [/(이번|다음)\s?주(?:\s?(?:안|중|내))?/, ([, week], until) => shift(monday, (week === '다음' ? 7 : 0) + (until || week === '이번' ? 4 : 0))],
-    [/(?:이번\s?달|이달|월)\s?말/, () => shift(calendarDay(today, (Number(today.slice(5, 7)) % 12) + 1, 1) || today, -1)],
-    [/(?:(\d{1,2})월\s*)?(\d{1,2})일(?!\s?(?:차|간|동안|치|\d))/, ([, month, day]) => calendarDay(today, Number(month) || null, Number(day))],
+    [/(?:(\d{1,2})월|이번\s?달|이달|월)\s?말/, ([, month]) => endOfMonth(Number(month || today.slice(5, 7)))],
+    [/(?:이번\s?달\s*|(\d{1,2})월\s*)?(\d{1,2})일(?!\s?(?:차|간|동안|치|\d))/, ([, month, day]) => calendarDay(today, Number(month) || null, Number(day))],
     [new RegExp(`(\\d{1,2})\\/(\\d{1,2})(?!\\d|\\s*(?:${UNITS})(?:[을를은는이가도의]?(?:\\s|$)))`), ([, month, day]) => calendarDay(today, Number(month), Number(day))],
+    [/(?<=^\s*)(\d{1,2})\.(\d{2})/, ([, month, day]) => calendarDay(today, Number(month), Number(day))],
   ];
   for (const [pattern, toDate] of rules) {
-    const found = new RegExp(`(?:^|\\s)${pattern.source}(까지는?|부터는?|에는?|은|는|엔|으로|로)?(?=[\\s,]|$)`).exec(text);
+    const found = new RegExp(`(?:^|\\s)${pattern.source}(?:\\s?\\([월화수목금토일]\\))?(까지는?|부터는?|에는?|은|는|엔|으로|로)?(?=[\\s,]|$)`).exec(text);
     if (!found) continue;
-    // 「우유 1/2 리터」처럼 글 가운데 홀로 있는 「1/2」은 날짜가 아닐 수 있다.
-    if (found[0].includes('/') && !found.at(-1) && text.slice(0, found.index).trim() && text.slice(found.index + found[0].length).trim()) continue;
-    const until = /^까지/.test(found.at(-1) || '');
+    const after = text.slice(found.index + found[0].length);
+    // 「금요일 오후 3시까지」도 금요일까지다.
+    const until = /^까지/.test(found.at(-1) || '') || /^\s*(?:오전|오후|아침|저녁|밤)?\s*\d{1,2}시(?:\s?반|\s?\d{1,2}분)?까지/.test(after);
     const date = toDate(found, until);
     if (!date) continue;
-    return { date, until, rest: `${text.slice(0, found.index)} ${text.slice(found.index + found[0].length)}`.replace(/\s+/g, ' ').trim() };
+    return { date, until, first: !text.slice(0, found.index).trim(), rest: `${text.slice(0, found.index)} ${after}`.replace(/\s+/g, ' ').trim() };
   }
   return { date: null, until: false, rest: text.trim() };
 }
@@ -166,7 +175,9 @@ function clauses(text, who) {
       .replace(/(\S+?)(?:이랑|랑|하고|와|과)\s+([^.,]+?)\s+(?:둘\s?다|모두|전부|다)\s+((?:끝났|끝냈|보냈|했)\S*)/g, '$1 $3\u0001$2 $3')
       .replace(SENTENCE_END, '$1\u0001').replace(SPLIT_AFTER_ACTION, '$1\u0002')
       .replace(SPLIT_AFTER_VERB, (all, word) => (NOT_VERB.test(word) ? all : `${word}\u0002`)).replace(SPLIT_AFTER_COMMA, '$1\u0002');
-    for (const piece of marked.split(/[\u0001\u0002]/)) {
+    let linked = false;
+    for (const piece of marked.split(/([\u0001\u0002])/)) {
+      if (/^[\u0001\u0002]$/.test(piece)) { linked = piece === '\u0002'; continue; }
       // 「예산 조정하는 거고」→「예산 조정하기」
       const clean = piece.replace(BULLET, '').trim()
         .replace(/드는\s?거\S*$/, '들기').replace(/는\s?(?:거|것|일)(?:고|야|예요|이고|입니다|이에요)?(?:요)?$/, '기');
@@ -174,15 +185,15 @@ function clauses(text, who) {
       // 「답 왔어 끝났어」처럼 뒤에 남은 말만 있으면 앞말에 붙인다.
       if (parts.length && /^(?:다\s*)?(?:끝났|끝냈|완료)\S*$/.test(clean)) parts.at(-1).text += ` ${clean}`;
       else if (parts.length && TOOK_BACK.test(clean)) Object.assign(parts.at(-1), { text: `${parts.at(-1).text} ${clean}`, back: true });
-      else parts.push({ text: clean, group });
+      else parts.push({ text: clean, group, linked });
     }
   }
   return parts;
 }
 
 const letters = (text) => String(text || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
-const ignored = (word) => IGNORED.has(word) || (word.length === 1 && '좀다더그이저둘안못왜또꼭잘건것거'.includes(word));
-const bare = (word) => (word.length > 2 && !/\d/.test(word) ? word.replace(/(?:은|는|이|가|을|를|도|의|과|와|랑|만)$/, '') : word);
+const ignored = (word) => IGNORED.has(word) || (word.length === 1 && '좀다더그이저둘왜또꼭잘건것거'.includes(word));
+const bare = (word) => (word.length > 2 && !/\d/.test(word) ? word.replace(/(?:은|는|이|가|을|를|의|과|와|랑)$/, '') : word);
 
 // 낱말로 나눈다. 「1/2」「-18도」「A-1」「1, 2차」의 기호는 뜻이 달라지므로 남긴다.
 const split = (text) => String(text || '').toLowerCase().replace(/(?<!\d),|,(?!\s*\d)/g, ' ').split(/\s+/)
@@ -192,8 +203,9 @@ const joined = (words) => words.join(' ').replace(/(?<!\d) | (?!\d)/g, '');
 const sameTitle = (left, right) => joined(split(left)) === joined(split(right));
 
 const all = (text, pattern) => (text.match(pattern) || []).join(' ');
-const OPPOSITE = /취소|보류|중단|중지|금지|반려|해제|해지|폐기|폐업|반품|반송|환불|않|안\s?하|말기/g;
-const CHANNEL = /메일|카톡|문자|잔디|팩스|전화|우편|택배/;
+const OPPOSITE = /취소|보류|중단|중지|정지|철회|제외|금지|반려|해제|해지|폐기|폐업|반품|반송|환불|않|안\s?[하되됨]|못\s?[하함]|말기/g;
+// 말하지 않은 낱말이 제목 뒤에 더 있으면 뜻이 뒤집힐 수 있다. 일의 모양을 적은 이 낱말들만 괜찮다.
+const HARMLESS = new RegExp(`^(?:${ACTION}|진행|작업)?(?:하기|보기|쓰기|만들기)?$`);
 
 // 줄여 말한 낱말이 제목에 순서대로 모두 들어 있는지 본다. 숫자와 취소 같은 말은 양쪽이 같아야 한다.
 function shortened(words, title) {
@@ -201,25 +213,21 @@ function shortened(words, title) {
   if (all(said, OPPOSITE) !== all(title, OPPOSITE)) return false;
   if (/\d/.test(said) && all(said, /\d+/g) !== all(title, /\d+/g)) return false;
   const parts = split(title);
-  // 「메일로 보냈어」의 메일로는 제목에 보내는 길이 적혀 있지 않으면 없어도 된다.
-  const needed = words.filter((word) => !(/(?:로|으로)$/.test(word) && CHANNEL.test(word) && !CHANNEL.test(title)));
   let at = 0;
-  return letters(needed.join('')).length > 1 && needed.every((word) => {
+  return letters(said).length > 1 && words.every((word) => {
     at = parts.findIndex((part, index) => index >= at && [word, bare(word)].some((form) => form === part || form === bare(part))) + 1;
     return at > 0;
-  });
+  }) && parts.slice(at).every((part) => HARMLESS.test(part));
 }
 
-// 말한 일과 같은 일을 찾는다. 하나로 좁혀지지 않으면 고르게 한다.
-// exact면 적힌 그대로일 때만 바로 고른다. 지우는 것처럼 되돌리기 어려운 일에 쓴다.
+// 말한 일과 같은 일을 찾는다. 하나로 좁혀지지 않으면 고르게 한다. exact면 제목이 같을 때만 바로 고른다.
 export function findTask(text, tasks, { exact = false } = {}) {
   const said = split(text);
   const words = said.filter((word) => !ignored(word));
   const plain = words.map((word) => letters(word.replace(PARTICLE, '').length > 1 ? word.replace(PARTICLE, '') : word)).filter(Boolean);
   const total = plain.join('').length;
   if (!total) return { task: null, choices: [] };
-  const ending = said.join(' ').replace(/([가-힣]{2})(?:은|는|을|를)$/, '$1').split(' ');
-  for (const form of [said, ending, ...(exact ? [] : [said.map(bare), words, words.map(bare)])]) {
+  for (const form of [said, said.map(bare), words, words.map(bare)]) {
     const same = tasks.filter(({ task }) => joined(split(task)) === joined(form));
     if (same.length) return same.length === 1 ? { task: same[0], choices: [] } : { task: null, choices: same };
   }
@@ -265,7 +273,10 @@ function nameFinder(names) {
  */
 export function readSaying(text, { today, me, manager = false, names = [], tasks = [] }) {
   const who = nameFinder(names);
-  const items = clauses(String(text || ''), who).map(({ text: said, group, back }, index) => {
+  // 「내일 재고 확인하고 발주 정리」의 발주 정리도 내일 일이다.
+  let front = null;
+  const items = clauses(String(text || ''), who).map(({ text: said, group, back, linked }, index) => {
+    if (!linked) front = null;
     let rest = trimFiller(said);
     const asked = who.asked(rest);
     const topic = asked || who.topic(rest);
@@ -278,8 +289,18 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
 
     const mine = /^(?:내가|제가|나는|저는)\s/.test(said);
     const pool = topic || group.name || mine ? tasks.filter((task) => task.assignee === assignee) : tasks;
+    const pick = (op, subject) => {
+      const found = findTask(subject, pool);
+      // 지우는 일은 어느 일인지 늘 사람이 고른다.
+      if (op === 'remove') return found.task ? { task: null, choices: [found.task] } : found;
+      if (op !== 'sent' || found.task) return found;
+      // 「견적서 거래처에 메일로 보냈어」의 받는 곳과 보내는 길은 제목에 없어도 된다. 대신 나머지가 제목과 똑같아야 한다.
+      const bareSubject = subject.replace(PLACE, ' ').replace(/(?:^|\s)(?:메일|이메일|카톡|문자|잔디|팩스|택배|퀵|우편)(?:로|으로)(?=\s|$)/g, ' ');
+      const exact = findTask(bareSubject, pool, { exact: true });
+      return exact.task || !found.choices.length ? exact : found;
+    };
     const change = (op, subject, extra = {}) => {
-      const { task, choices } = findTask(subject, pool, { exact: op === 'remove' });
+      const { task, choices } = pick(op, subject);
       if (task) return { op, said, id: task.id, task: task.task, assignee: task.assignee, ...extra };
       if (choices.length) return { op, said, id: null, choices, ...extra };
       return null;
@@ -333,7 +354,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
         .replace(/\s+(?:다\s)?\S*[했았었썼봤렸쳤꿨겼샀]\S*\s*$/, '').replace(/^\s*(?:어제|그제|아까|방금)\s+/, '').trim();
       const title = readDate(trimFiller(subject.replace(/(?:메일|카톡|문자|잔디)(?:로|으로)\s*/g, '')), today).rest
         .replace(/(?:은|는|이|가|을|를)$/, '').trim();
-      const found = change(op, op === 'sent' ? subject.replace(PLACE, ' ') : subject, { note: said });
+      const found = change(op, subject, { note: said });
       // 비슷한 일이 있어도 그 일이 아닐 수 있다. 그때는 끝낸 일로 새로 남길 수 있게 제목을 함께 준다.
       if (found) return found.choices && title && op !== 'ready' ? { ...found, title, owner: assignee } : found;
       // 목록에 없던 일은 끝낸 일로 새로 적는다.
@@ -341,9 +362,13 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       return lost('done', { note: said });
     }
 
-    const when = readDate(rest, today);
+    const own = readDate(rest, today);
+    if (own.date) front = own.first ? own : null;
+    const when = own.date || !front ? own : { ...front, rest: own.rest };
     const task = toTitle(when.rest);
-    if (!task || new RegExp(`^(?:${ACTION})$`).test(task)) return { op: 'none', said, message: '무엇을 하는지 함께 적어 주세요' };
+    // 「내일 회의」는 일이지만 「내일 마무리할게」는 무엇을 마무리하는지 모른다.
+    const vague = own.date ? /^(?:마무리|확인|정리|체크|점검|수정|검토|준비|공유|전달|업데이트)$/ : new RegExp(`^(?:${ACTION})$`);
+    if (!task || vague.test(task)) return { op: 'none', said, message: '무엇을 하는지 함께 적어 주세요' };
     const later = when.date && !when.until && when.date > today;
     const due = when.until ? when.date : null;
     const same = !later && tasks.find((item) => item.assignee === assignee && !(due && item.due_date && due !== item.due_date) && sameTitle(item.task, task));
@@ -365,8 +390,10 @@ function withoutRepeats(items) {
   const skip = (item, message) => Object.assign(item, { op: 'none', message });
   const groups = new Map();
   for (const item of items) {
-    if (item.op === 'none' || (item.op !== 'create' && !item.id)) continue;
-    const key = item.op === 'create' ? [item.assignee, item.date, item.due_date, joined(split(item.task))].join('|') : item.id;
+    // 지우는 일은 아직 고르지 않았어도 짐작한 일이 하나면 그 일로 보고 견준다.
+    const id = item.id || (item.choices?.length === 1 ? item.choices[0].id : null);
+    if (item.op === 'none' || (item.op !== 'create' && !id)) continue;
+    const key = item.op === 'create' ? [item.assignee, item.date, item.due_date, joined(split(item.task))].join('|') : id;
     groups.set(key, [...(groups.get(key) || []), item]);
   }
   for (const group of groups.values()) {

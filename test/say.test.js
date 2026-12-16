@@ -9,6 +9,8 @@ const TASKS = [
 ].map(([id, task, assignee]) => ({ id, task, assignee }));
 const boss = (text, tasks = TASKS) => readSaying(text, { today: TODAY, me: '홍길동', manager: true, names: NAMES, tasks });
 const member = (text) => readSaying(text, { today: TODAY, me: '이민지', names: NAMES, tasks: [{ id: '9', task: '후기 모으기', assignee: '이민지' }] });
+// 지우는 일은 늘 사람이 고른다. 이때는 맨 앞에 내놓은 후보를 본다.
+const offered = (item) => item.id ?? item.choices[0].id;
 const brief = (items) => items.map(({ said, choices, ...item }) => item);
 
 describe('말로 적은 글 읽기', () => {
@@ -82,8 +84,8 @@ describe('말로 적은 글 읽기', () => {
       ['2인치 호스 발주 지워 줘', '1/2인치 호스 발주'], ['1.5kg 포장 끝났어', '125kg 포장'], ['15kg 포장 지워 줘', '1.5kg 포장']]) {
       expect(boss(text, only(title))[0].id ?? null, text).toBeNull();
     }
-    expect(boss('10월 정산 지워 줘', only('10월 정산'))[0]).toMatchObject({ op: 'remove', id: '1' });
-    expect(boss('A 계약서 지워 줘', only('A 계약서'))[0]).toMatchObject({ op: 'remove', id: '1' });
+    expect(offered(boss('10월 정산 지워 줘', only('10월 정산'))[0])).toBe('1');
+    expect(boss('A 계약서 끝났어', only('A 계약서'))[0]).toMatchObject({ op: 'done', id: '1' });
     for (const title of ['1/2인치 호스 발주', '12인치 호스 발주', '1.5kg 포장', '12/24 납품 확인']) {
       expect(boss(`${title} 끝났어`, only(title))[0], title).toMatchObject({ op: 'done', id: '1' });
     }
@@ -92,7 +94,7 @@ describe('말로 적은 글 읽기', () => {
   test('띄어쓰기가 다른 제목이 섞여 있어도 남의 일을 고르지 않는다', () => {
     const pair = (first, second) => [{ id: '1', task: first, assignee: '홍길동' }, { id: '2', task: second, assignee: '김철수' }];
     for (const said of ['지워 줘', '끝났어']) {
-      expect(boss(`A 계약서 ${said}`, pair('A계약서', 'A 계약서 검토'))[0].id, said).toBe('1');
+      expect(offered(boss(`A 계약서 ${said}`, pair('A계약서', 'A 계약서 검토'))[0]), said).toBe('1');
       for (const [first, second] of [['A계약서 초안', 'A 계약서 검토'], ['AS 계약서', 'A 계약서 검토본'], ['새계약서 초안', '새 계약서 검토']]) {
         const [item] = boss(`${first.startsWith('새') ? '새' : 'A'} 계약서 ${said}`, pair(first, second));
         expect([item.id, item.choices.length], first + said).toEqual([null, 2]);
@@ -107,7 +109,7 @@ describe('말로 적은 글 읽기', () => {
     for (const said of titles) {
       for (const title of titles) {
         for (const end of ['지워 줘', '끝났어']) {
-          expect(Boolean(boss(`${said} ${end}`, only(title))[0].id), `${said} ${end} → ${title}`).toBe(said === title);
+          expect(Boolean(boss(`${said} ${end}`, only(title))[0].id), `${said} ${end} → ${title}`).toBe(said === title && end === '끝났어');
         }
       }
     }
@@ -137,23 +139,30 @@ describe('말로 적은 글 읽기', () => {
       ['1 2차 납품 확인', '1, 2차 납품 확인'], ['-18도 점검', '18도 점검']]) {
       for (const end of ['지워 줘', '끝났어', '내일로 미뤄 줘']) expect(boss(`${said} ${end}`, listed([title]))[0].id ?? null, `${said} ${end} → ${title}`).toBeNull();
     }
-    expect(boss('견적서 메일로 보냈어', listed(['호텔 견적서']))[0].id).toBe('1');
+    expect(boss('견적서 거래처에 메일로 보냈어', listed(['견적서']))[0].id).toBe('1');
+    for (const [said, title] of [['상품 발주 끝났어', '상품 발주 철회'], ['상품 발주 끝났어', '상품 발주 안 함'], ['상품 발주 끝났어', '상품 발주 하지 마세요'], ['발주 보류 끝났어', '발주 보류 풀기'],
+      ['출고 확인 끝났어', '출고 확인 안 됨'], ['재고 확인 끝났어', '재고 확인 제외'], ['상품 발주 안 하기 내일로 미뤄 줘', '상품 발주 하기'], ['안 보낸 견적서 내일로 미뤄 줘', '견적서'],
+      ['보낸 견적서 확인 끝났어', '견적서 확인'], ['제주도 배송 확인 끝났어', '제주 배송 확인'], ['매장에 견적서 보냈어', '본사 견적서'], ['서울 본사에 견적서 보냈어', '서울 지점 견적서'],
+      ['견적서 메일로 보냈어', '견적서 카카오톡 발송'], ['견적서 메일로 보냈어', '견적서 SMS 발송']]) {
+      expect(boss(said, listed([title]))[0].id ?? null, `${said} → ${title}`).toBeNull();
+    }
     expect(boss('견적서 메일로 보냈어', listed(['견적서 팩스 발송']))[0].id ?? null).toBeNull();
     for (const [said, title] of [['10만 개 발주', '10개 발주'], ['100만 원 송금', '100원 송금'], ['제주도 배송 확인', '제주 배송 확인'], ['보낸 견적서 확인', '견적서 확인']]) {
       expect(boss(`${said} 지워 줘`, listed([title]))[0].id ?? null, said).toBeNull();
     }
-    expect(boss('-18도 점검 지워 줘', listed(['18도 점검', '김철수'], ['-18도 점검', '박영희']))[0].id).toBe('2');
+    expect(boss('-18도 점검 지워 줘', listed(['18도 점검', '김철수'], ['-18도 점검', '박영희']))[0].choices.map(({ id }) => id)).toEqual(['2']);
   });
 
   test('똑같은 제목이 있으면 짧은 제목이나 남의 일보다 먼저 고른다', () => {
     for (const [first, second] of [['오전 출고 확인', '출고 확인'], ['제주도 배송 확인', '제주 배송 확인'], ['1 2인치 호스', '1/2인치 호스'], ['10 ~ 20개 포장', '10개 포장'], ['1, 2차 납품 확인', '2차 납품 확인']]) {
-      for (const end of ['지워 줘', '끝났어']) expect(boss(`${first} ${end}`, listed([second, '김철수'], [first, '박영희']))[0].id, first + end).toBe('2');
+      for (const end of ['지워 줘', '끝났어']) expect(offered(boss(`${first} ${end}`, listed([second, '김철수'], [first, '박영희']))[0]), first + end).toBe('2');
     }
     const many = listed(...['1/2', '1.2', '12', '1-2', '2', '1', '1 2'].map((size) => [`${size}인치 호스`]));
     expect(boss('1 2인치 호스 끝났어', many)[0].id).toBe('7');
   });
 
-  test('지우는 일은 제목이 똑같지 않으면 고르게 한다', () => {
+  test('지우는 일은 늘 고르게 한다', () => {
+    expect(boss('제안서 지워 줘')[0]).toMatchObject({ op: 'remove', id: null, choices: [{ id: '1' }] });
     expect(boss('상세페이지 지워 줘')[0]).toMatchObject({ op: 'remove', id: null });
     expect(boss('상세페이지 끝났어')[0]).toMatchObject({ op: 'done', id: '3' });
   });
@@ -176,6 +185,21 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('목요일까지 거래처 정산\n금요일까지 거래처 정산').map(({ due_date }) => due_date)).toEqual(['2026-12-17', '2026-12-18']);
     expect(boss('1 2차 납품 확인\n1, 2차 납품 확인\n-18도 점검\n18도 점검').every(({ op }) => op === 'create')).toBe(true);
     expect(boss('냉동실 -18도 점검\n냉동실 18도 점검\nA-1 박스 발주\nA1 박스 발주').every(({ op }) => op === 'create')).toBe(true);
+  });
+
+  test('흔히 말하는 날짜를 읽고, 이어 말한 일에도 같은 날짜를 넣는다', () => {
+    for (const [said, task, date] of [['상품 12/24 배송 확인', '상품 배송 확인', '2026-12-24'], ['12/24(목) 배너 수정', '배너 수정', '2026-12-24'], ['2026-12-24 병원 예약', '병원 예약', '2026-12-24'],
+      ['12.24 개인 면담', '개인 면담', '2026-12-24'], ['다음 달 25일 거래처 정산', '거래처 정산', '2027-01-25'], ['2027년 12월 24일 거래처 방문', '거래처 방문', '2027-12-24'], ['3일 뒤 거래처 방문', '거래처 방문', '2026-12-19'],
+      ['2주 뒤 거래처 방문', '거래처 방문', '2026-12-30'], ['12/24 배송', '배송', '2026-12-24'], ['내일 회의', '회의', '2026-12-17'], ['다음 주 월요일 미팅', '미팅', '2026-12-21'], ['내일 발주', '발주', '2026-12-17']]) {
+      expect(brief(boss(said)), said).toEqual([{ op: 'create', task, assignee: '홍길동', date }]);
+    }
+    for (const [said, due] of [['12월 말까지 창고 정리', '2026-12-31'], ['1월 말까지 창고 정리', '2027-01-31'], ['금요일까지 정산', '2026-12-18'], ['금요일 오후 3시까지 거래처 정산', '2026-12-18']]) {
+      expect(boss(said)[0], said).toMatchObject({ op: 'create', due_date: due });
+    }
+    expect(boss('내일 매장 청소하고 발주 정리하고 금요일에 샘플 포장').map(({ date }) => date)).toEqual(['2026-12-17', '2026-12-17', '2026-12-18']);
+    expect(boss('내일 매장 청소. 샘플 포장').map(({ date }) => date)).toEqual(['2026-12-17', undefined]);
+    for (const title of ['1/2 봉지 계량', '1/2 킬로그램 포장', '1/2 인분 준비']) expect(brief(boss(title)), title).toEqual([{ op: 'create', task: title, assignee: '홍길동' }]);
+    expect(boss('내일 마무리할게')[0].op).toBe('none');
   });
 
   test('오늘 목록에 있는 일도 다른 날 것은 새로 넣는다', () => {
@@ -222,7 +246,7 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('포장재 발주는 샘플이 안 와서 막혔어')[0]).toMatchObject({ op: 'block', id: '4', note: '샘플이 안 와서' });
     expect(boss('상세페이지는 영희 답 기다리고 있어')[0]).toMatchObject({ op: 'wait', id: '3', note: '박영희' });
     expect(boss('제안서 거래처 답이 아직 안 왔어')[0]).toMatchObject({ op: 'wait', id: '1', note: '거래처' });
-    expect(boss('포장재 발주 지워 줘')[0]).toMatchObject({ op: 'remove', id: '4' });
+    expect(boss('포장재 발주 지워 줘')[0]).toMatchObject({ op: 'remove', id: null, choices: [{ id: '4' }] });
     expect(member('후기 모으기 지워 줘')[0].op).toBe('none');
   });
 

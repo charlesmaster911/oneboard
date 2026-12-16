@@ -184,18 +184,22 @@ export function installToday({
   async function save(work, { done, settle, onError }) {
     if (saving) return false;
     let result;
+    const account = user;
     saving = true;
     root.classList.add('is-saving');
     tell('저장하는 중입니다.');
     try {
       result = await work();
+      // 저장을 기다리는 사이 계정이 바뀌었으면 앞 사람의 내용을 보이지 않는다.
+      if (user !== account) return false;
       view.undo = null;
       settle?.(result);
       globalThis.dispatchEvent?.(new CustomEvent('oneboard:team-changed'));
       await load({ quiet: true });
-      tell(done);
+      if (user === account) tell(done);
       return true;
     } catch (error) {
+      if (user !== account) return false;
       tell(error.message);
       onError?.(error);
       return false;
@@ -233,6 +237,7 @@ export function installToday({
   function undo(tasks) {
     void save(() => sendSaid(tasks.map((task) => ({
       op: 'undo', id: task.id, ...shown(task), stage: task.stage, ready: task.ready, destination: task.destination,
+      ...(task.recorded || task.dispatch_record ? { recorded: true } : {}),
     }))), { done: `되돌렸습니다: ${titles(tasks)}` });
   }
 
@@ -645,8 +650,8 @@ export function installToday({
     reload: load,
     setUser(next) {
       const same = next && user && next.id === user.id && next.role === user.role;
-      user = next && next.role !== 'system' ? next : null;
       if (same) return;
+      user = next && next.role !== 'system' ? next : null;
       revision += 1;
       data = null;
       rows = [];

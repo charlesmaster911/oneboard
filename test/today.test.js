@@ -155,12 +155,12 @@ describe('오늘 화면', () => {
     let title = '제안서';
     const write = vi.fn(async () => reply({ ok: true }));
     const { root, press, board } = await mount(() => payload({ ...manager, top: [task('1', { task: title })] }), { write, role: 'owner' });
-    speak(root, '제안서 지워 줘');
+    speak(root, '제안서 끝났어');
     title = '계약서 검토';
     await board.reload({ quiet: true });
     await press('이대로 넣기 (1건)');
-    expect(sent(write).items).toEqual([{ op: 'remove', id: '1', task: '제안서', assignee: '가' }]);
-    speak(root, '계약서 검토 지워 줘');
+    expect(sent(write).items).toEqual([{ op: 'done', id: '1', note: '제안서 끝났어', task: '제안서', assignee: '가' }]);
+    speak(root, '계약서 검토 내일로 미뤄 줘');
     title = '다른 일';
     await press('새로고침');
     expect(root.querySelector('[data-say] .btn-primary').disabled).toBe(true);
@@ -188,6 +188,22 @@ describe('오늘 화면', () => {
     expect(JSON.parse(write.mock.calls[1][1].body).items).toMatchObject([
       { op: 'undo', id: '1', stage: 'received' }, { op: 'undo', id: '7', assignee: '나', stage: 'working', ready: true, destination: '메일' },
     ]);
+  });
+
+  test('저장을 기다리는 사이 계정이 바뀌면 앞 사람의 일을 보이지 않는다', async () => {
+    let finish;
+    const write = vi.fn(() => new Promise((resolve) => { finish = () => resolve(reply({ ok: true, released: 0 })); }));
+    let mine = '대표만 보는 일';
+    const { root, press, board } = await mount(() => payload({ ...(mine === '내 일' ? {} : manager), top: [task('1', { task: mine })] }), { write, role: 'owner' });
+    await press('끝났어요');
+    mine = '내 일';
+    board.setUser(null);
+    board.setUser({ id: 'u2', role: 'member' });
+    await settle();
+    finish();
+    await settle();
+    expect(root.textContent).toContain('내 일');
+    expect(root.textContent).not.toContain('대표만 보는 일');
   });
 
   test('남의 기다림이 풀렸으면 되돌리기를 내놓지 않는다', async () => {
