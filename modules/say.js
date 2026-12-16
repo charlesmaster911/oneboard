@@ -24,9 +24,9 @@ const VERBS = [
 ];
 const TAIL = '(?:\\s*(?:거예요|이에요|예요|입니다|주세요|려고|예정|거|것|게|돼|되|될|해|할|하|같|고|야|이|요|다|지|줘|어|아|겠|함|임))*\\s*$';
 
-const SPLIT_AFTER_ACTION = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고)(?:요)?[\\s,]+(?!있|계|싶)`, 'g');
+const SPLIT_AFTER_ACTION = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고)(?:요)?[\\s,]+(?!있|계[시세셔십]|싶)`, 'g');
 // 「고르고」「옮기고」처럼 이어 말한 동사 뒤에서 나눈다. 「재고」「광고」처럼 「고」로 끝나는 이름말은 나누지 않는다.
-const SPLIT_AFTER_VERB = /(\S*[가-힣]고)(?:요)?[\s,]+(?!있|계|싶)/g;
+const SPLIT_AFTER_VERB = /(\S*[가-힣]고)(?:요)?[\s,]+(?!있|계[시세셔십]|싶)/g;
 const NOT_VERB = /(?:하고|말고|라고|다고|냐고|자고|려고|빼고|있고|없고|않고|싶고|같고|(?:재|광|창|신|참|경|사|최|중|입|출|권|해|원|로|회|잔|금|예|공|부|비|문|서|충|냉장|냉동)고)$|^그리고$|(?<![아어여펴해])보고$/;
 const SPLIT_AFTER_COMMA = new RegExp(`((?:${ACTION})|[가-힣]기)\\s*,\\s*`, 'g');
 const SENTENCE_END = /((?:[했났냈렸쳤왔갔됐혔웠았었봤썼]|있)(?:어|습니다|고|음)(?:요)?|(?:거|계획|예정)(?:야|이야|예요|이에요|고)|[가-힣]야\s?(?:돼|해|지)(?:요)?|같(?:아|고)(?:요)?|(?:미뤄|해|겨|려|워)\s?(?:줘|주세요)|할게(?:요)?)[\s,]+/g;
@@ -323,7 +323,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     }
     if (MOVE.test(rest)) {
       // 「이틀만 미뤄 줘」「3일 더 미뤄 줘」는 오늘부터 그만큼 뒤다. 「1월 3일 미뤄 줘」는 날짜다.
-      const delay = /(?<![월달])(?:^|\s)(하루|이틀|사흘|나흘|일주일|(\d{1,2})(일|주))(?:만|정도|쯤)?(?:\s?더)?\s*(?=미|연기)/.exec(rest);
+      const delay = /(?<![월달]\s*)(?:^|\s)(하루|이틀|사흘|나흘|일주일|(\d{1,2})(일|주))(?:만|정도|쯤)?(?:\s?더)?\s*(?=미|연기)/.exec(rest);
       const days = delay && ({ 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 일주일: 7 }[delay[1]] || delay[2] * (delay[3] === '주' ? 7 : 1));
       const when = readDate(delay ? rest.replace(delay[0], ' ') : rest, today);
       const date = when.date && when.date > today ? when.date : shift(today, days || 1);

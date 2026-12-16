@@ -271,7 +271,7 @@ describe('오늘 화면', () => {
 
   test('고치기는 손댄 칸만 보내고, 손댄 것이 없으면 보내지 않고 닫는다', async () => {
     const write = vi.fn(async () => reply({ ok: true }));
-    const { root, press } = await mount(payload({ ...manager, top: [task('1', { memo: '옛 메모', reaction_note: '옛 반응', dispatch_record: '옛 기록' })] }), { write, role: 'owner' });
+    const { root, press } = await mount(payload({ ...manager, top: [task('1', { memo: '옛 메모\r\n둘째 줄 ', reaction_note: '옛 반응', dispatch_record: '옛 기록' })] }), { write, role: 'owner' });
     const submit = async (change) => {
       await press('고치기');
       const form = root.querySelector('[data-detail]');

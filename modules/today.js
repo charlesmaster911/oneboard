@@ -421,7 +421,7 @@ export function installToday({
       // 손댄 칸만 보낸다. 그 사이 다른 사람이 적은 칸을 옛 값으로 덮지 않는다.
       const patch = Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== opened[name]));
       if ('waiting_for' in patch && 'waiting_task_id' in now) patch.waiting_task_id = now.waiting_task_id;
-      if (memo.value.trim() !== (task.memo || '').trim()) patch.memo = memo.value.trim();
+      if (memo.value !== openedMemo) patch.memo = memo.value.trim();
       const owner = form.elements.assignee?.value;
       if (owner && owner !== task.assignee) patch.assignee = owner;
       if (!Object.keys(patch).length) { closeDetail(); return; }
@@ -463,7 +463,9 @@ export function installToday({
           done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
         });
       }) : null));
+    // 입력칸이 줄바꿈을 바꿔 담으므로 서버 원문이 아니라 입력칸의 처음 값과 견준다.
     const opened = readForm(form, DETAIL_FIELDS);
+    const openedMemo = memo.value;
     return form;
   }
 
