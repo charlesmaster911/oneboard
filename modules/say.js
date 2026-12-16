@@ -177,7 +177,8 @@ function keywords(text) {
   return text.split(/[\s,·/()]+/).map((word) => {
     const bare = word.replace(PARTICLE, '');
     return letters(bare.length >= 2 ? bare : word);
-  }).filter((word) => word.length >= 2 && !IGNORED.has(word));
+  // 「A 계약서」와 「B 계약서」를 가르는 한 글자도 본다.
+  }).filter((word) => (word.length >= 2 ? !IGNORED.has(word) : word && !'좀다더그이저둘안못왜또꼭잘건것거'.includes(word)));
 }
 
 // 말한 일과 같은 일을 찾는다. 하나로 좁혀지지 않으면 고르게 한다.
@@ -251,6 +252,11 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       ? { op, said, id: null, choices: pool.slice(0, 30), ...extra }
       : { op: 'none', said, message: '목록에서 맞는 일을 찾지 못했습니다' });
 
+    // 「미뤄 줄래?」는 부탁이고 「지워야 해?」는 묻는 말이다.
+    if (/[?？]\s*$/.test(rest)) {
+      if (!/(?:줄래|주실래|줘|주세요|줄\s수\s있어|주시겠어)(?:요)?\s*[?？]\s*$/.test(rest)) return { op: 'none', said, message: '묻는 말이라 넣지 않습니다' };
+      rest = rest.replace(/[?？]\s*$/, '').replace(/(?:줄래|주실래|줄\s수\s있어|주시겠어)(?:요)?$/, '줘');
+    }
     if (KEEP.test(rest)) return { op: 'none', said, message: '그대로 둡니다' };
     if (REMOVE.test(rest)) {
       if (!manager) return { op: 'none', said, message: '지우는 것은 대표만 할 수 있습니다' };
@@ -277,7 +283,6 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     }
     const ended = ENDED.test(rest);
     const did = ended || READY.test(rest) || SENT.test(rest) || DID.test(rest);
-    if (/[?？]\s*$/.test(rest)) return { op: 'none', said, message: '묻는 말이라 넣지 않습니다' };
     if ((did || PAST.test(rest)) && NOT_DONE.test(rest)) return { op: 'none', said, message: '아직 안 끝난 일로 읽혀 그대로 둡니다' };
     if (!did && PAST.test(rest)) return { op: 'none', said, message: '다 된 일이면 「끝났어」까지 적어 주세요' };
     if (did) {
@@ -289,7 +294,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       const title = readDate(trimFiller(subject), today).rest.replace(/(?:은|는|이|가|을|를)$/, '');
       const found = change(op, subject.replace(PLACE, ' '), { note: said });
       // 비슷한 일이 있어도 그 일이 아닐 수 있다. 그때는 끝낸 일로 새로 남길 수 있게 제목을 함께 준다.
-      if (found) return found.choices && title && op !== 'ready' ? { ...found, title } : found;
+      if (found) return found.choices && title && op !== 'ready' ? { ...found, title, owner: assignee } : found;
       // 목록에 없던 일은 끝낸 일로 새로 적는다.
       if (title) return { op: 'create', said, task: title, assignee, done: true, note: said };
       return lost('done', { note: said });
@@ -310,17 +315,29 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
 }
 
 // 같은 일을 두 번 말하면 한 번만 넣는다. 보냈고 끝났다고 하면 끝난 것으로 본다.
+// 지우라면서 끝났다고 하는 것처럼 말이 엇갈리면 어느 쪽도 넣지 않는다.
 function withoutRepeats(items) {
-  const last = ['done', 'sent', 'ready', 'remove'];
+  const progress = ['ready', 'sent', 'done'];
   const kept = [];
+  const skip = (item, message) => Object.assign(item, { op: 'none', message });
   for (const item of items) {
-    const twin = item.op === 'none' ? null : kept.find((other) => (item.op === 'create'
-      ? other.op === 'create' && other.assignee === item.assignee && letters(other.task) === letters(item.task)
-      : item.id && other.id === item.id && (other.op === item.op || last.includes(other.op) || last.includes(item.op))));
-    if (!twin) kept.push(item);
-    else {
-      if (item.op === 'done' && ['sent', 'ready'].includes(twin.op)) twin.op = 'done';
-      kept.push({ op: 'none', said: item.said, task: item.task, message: '위에 같은 일이 있습니다' });
+    kept.push(item);
+    if (item.op === 'none') continue;
+    const twins = kept.filter((other) => other !== item && other.op !== 'none' && (item.op === 'create'
+      ? other.op === 'create' && other.assignee === item.assignee && (other.date || '') === (item.date || '') && letters(other.task) === letters(item.task)
+      : item.id && other.id === item.id));
+    for (const twin of twins) {
+      if (item.op === 'create') {
+        if (item.done) Object.assign(twin, { done: true, note: item.note });
+        skip(item, '위에 같은 일이 있습니다');
+      } else if (twin.op === item.op && twin.date === item.date) skip(item, '위에 같은 일이 있습니다');
+      else if (progress.includes(twin.op) && progress.includes(item.op)) {
+        if (progress.indexOf(item.op) > progress.indexOf(twin.op)) twin.op = item.op;
+        skip(item, '위에 같은 일이 있습니다');
+      } else if (twin.op === item.op || [...progress, 'remove'].some((op) => op === twin.op || op === item.op)) {
+        for (const each of [twin, item]) skip(each, '같은 일에 말이 엇갈립니다. 하나만 적어 주세요');
+      }
+      if (item.op === 'none') break;
     }
   }
   return kept;

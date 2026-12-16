@@ -135,7 +135,7 @@ describe('오늘 화면', () => {
     const { root, press } = await mount(payload({ top: [task('1', { task: '호텔 견적서', blocks_others: true })] }), { write });
     speak(root, '부산 견적서 끝났어');
     const pick = root.querySelector('.today-draft select');
-    expect([...pick.options].map(({ textContent }) => textContent)).toEqual(['어느 일인지 골라 주세요', '호텔 견적서', '목록에 없던 일: 부산 견적서']);
+    expect([...pick.options].map(({ textContent }) => textContent)).toEqual(['어느 일인지 골라 주세요', '호텔 견적서', '목록에 없던 일, 끝낸 일로 남기기: 부산 견적서']);
     pick.value = 'new';
     pick.dispatchEvent(new Event('change'));
     await press('이대로 넣기 (1건)');
@@ -144,6 +144,39 @@ describe('오늘 화면', () => {
     await press('끝났어요');
     expect([ask.mock.calls.length, write.mock.calls.length]).toEqual([1, 1]);
     ask.mockRestore();
+  });
+
+  test('미리 본 뒤에 일이 바뀌어도 처음 보여 준 일로 보내고, 새로고침하면 다시 맞춰 보여 준다', async () => {
+    let title = '제안서';
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, press, board } = await mount(() => payload({ ...manager, top: [task('1', { task: title })] }), { write, role: 'owner' });
+    speak(root, '제안서 지워 줘');
+    title = '계약서 검토';
+    await board.reload({ quiet: true });
+    await press('이대로 넣기 (1건)');
+    expect(sent(write).items).toEqual([{ op: 'remove', id: '1', task: '제안서', assignee: '가' }]);
+    speak(root, '계약서 검토 지워 줘');
+    title = '다른 일';
+    await press('새로고침');
+    expect(root.querySelector('[data-say] .btn-primary').disabled).toBe(true);
+  });
+
+  test('다른 사람의 목록에 없던 일은 그 사람의 일로 남긴다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '김철수', kind: 'person', tasks: [{ id: '8', title: '호텔 견적서', state: '' }] }];
+    const { root, press } = await mount(payload({ ...manager }), { flow, write, role: 'owner' });
+    speak(root, '철수는 부산 견적서 보냈어');
+    const pick = root.querySelector('.today-draft select');
+    pick.value = 'new';
+    pick.dispatchEvent(new Event('change'));
+    await press('이대로 넣기 (1건)');
+    expect(sent(write).items).toEqual([{ op: 'create', task: '부산 견적서', assignee: '김철수', done: true, note: '철수는 부산 견적서 보냈어' }]);
+  });
+
+  test('남의 기다림이 풀렸으면 되돌리기를 내놓지 않는다', async () => {
+    const { root, press } = await mount(payload({ top: [task('1')] }), { write: async () => reply({ ok: true, released: 1 }) });
+    await press('끝났어요');
+    expect(root.querySelector('.today-undo')).toBeNull();
   });
 
   test('고치다 저장하지 못하면 접힌 칸을 열어 그 자리를 알려 준다', async () => {

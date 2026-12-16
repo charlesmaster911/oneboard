@@ -57,6 +57,12 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('박스 주문\n박스 주문').map(({ op }) => op)).toEqual(['create', 'none']);
     expect(boss('제안서 보냈어. 제안서 끝났어').map(({ op }) => op)).toEqual(['done', 'none']);
     expect(boss('제안서 끝났어. 제안서 보냈어').map(({ op }) => op)).toEqual(['done', 'none']);
+    expect(boss('제안서 다 만들었어. 제안서 보냈어').map(({ op }) => op)).toEqual(['sent', 'none']);
+    for (const text of ['제안서 지워 줘. 제안서 끝났어', '제안서 끝났어. 제안서 지워 줘', '제안서 끝났어. 제안서 내일로 미뤄 줘']) {
+      expect(boss(text).map(({ op }) => op), text).toEqual(['none', 'none']);
+    }
+    expect(boss('오늘 박스 주문\n내일 박스 주문').map(({ op }) => op)).toEqual(['create', 'create']);
+    expect(boss('박스 주문. 박스 주문 끝났어')).toMatchObject([{ op: 'create', done: true }, { op: 'none' }]);
     expect(boss('상세페이지는 영희 답 기다려. 상세페이지는 금요일로 미뤄 줘').map(({ op }) => op)).toEqual(['wait', 'move']);
   });
 
@@ -110,6 +116,9 @@ describe('말로 적은 글 읽기', () => {
     for (const [text, op] of [['부산 견적서 지워 줘', 'remove'], ['부산 견적서 끝났어', 'done']]) {
       expect(boss(text)[0], text).toMatchObject({ op, id: null });
     }
+    expect(boss('A 계약서 지워 줘', [{ id: 'b', task: 'B 계약서', assignee: '홍길동' }])[0]).toMatchObject({ op: 'remove', id: null });
+    expect(boss('제안서 삭제해 줘야 해?')[0].op).toBe('none');
+    expect(boss('상세페이지 내일로 미뤄 줄래?')[0]).toMatchObject({ op: 'move', id: '3' });
     expect(boss('내가 창고 계약 끝냈어')[0]).toMatchObject({ op: 'create', done: true, assignee: '홍길동' });
     expect(boss('없는 일은 막혔어')[0]).toMatchObject({ op: 'block', id: null });
     expect(findTask('어제 그', TASKS)).toEqual({ task: null, choices: [] });

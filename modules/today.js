@@ -166,7 +166,8 @@ export function installToday({
       data = today;
       rows = today.flow || [];
       render();
-      if (!quiet) tell('');
+      // 목록을 새로 받았으면 적던 글도 새 목록에 다시 맞춰 보여 준다.
+      if (!quiet) { readDraft(); tell(''); }
     } catch (error) {
       if (version !== revision) return;
       data = null;
@@ -182,13 +183,14 @@ export function installToday({
   // 저장이 끝난 뒤에만 화면을 다시 그린다. 실패하면 적던 내용이 그 자리에 남는다.
   async function save(work, { done, settle, onError }) {
     if (saving) return false;
+    let result;
     saving = true;
     root.classList.add('is-saving');
     tell('저장하는 중입니다.');
     try {
-      await work();
+      result = await work();
       view.undo = null;
-      settle?.();
+      settle?.(result);
       globalThis.dispatchEvent?.(new CustomEvent('oneboard:team-changed'));
       await load({ quiet: true });
       tell(done);
@@ -236,7 +238,7 @@ export function installToday({
     // 끝내면 기다리던 쪽의 연결도 풀린다. 그 연결은 되돌려도 살아나지 않아 먼저 묻는다.
     if (task.blocks_others && !globalThis.confirm(`다른 사람이 기다리는 일입니다. 「${task.task}」을 끝냈다고 할까요?`)) return;
     void save(() => sendSaid([{ op: 'done', id: task.id, ...shown(task) }]), {
-      done: `끝냈습니다: ${task.task}`, settle: () => { view.undo = task.blocks_others ? null : task; },
+      done: `끝냈습니다: ${task.task}`, settle: (result) => { view.undo = result?.released ? null : task; },
     });
   }
 
@@ -269,7 +271,7 @@ export function installToday({
   function knownTasks() {
     const own = data.seat === data.my_seat || data.can_manage ? allTasks() : [];
     const others = rows.flatMap(({ seat, tasks = [] }) => tasks.filter(({ id }) => id)
-      .map(({ id, title }) => ({ id, task: title, assignee: seat })));
+      .map(({ id, title, blocks_others }) => ({ id, task: title, assignee: seat, blocks_others })));
     return [...new Map([...others, ...own].map((task) => [task.id, task])).values()];
   }
 
@@ -301,7 +303,12 @@ export function installToday({
     if (item.op === 'move') return `${dayLabel(item.date)}로`;
     if (item.op === 'wait') return `${item.note} 답을 기다림`;
     if (item.op === 'block') return `막힌 이유: ${item.note}`;
-    if (item.op !== 'create') return data.can_manage && item.assignee ? item.assignee : '';
+    if (item.op !== 'create') {
+      return [
+        data.can_manage ? item.assignee : null,
+        item.op !== 'remove' && knownTasks().find(({ id }) => id === item.id)?.blocks_others ? '기다리던 사람의 일도 풀립니다' : null,
+      ].filter(Boolean).join(' · ');
+    }
     return [
       data.can_manage ? item.assignee : null,
       item.done ? '목록에 없던 일이라 끝낸 일로 남깁니다' : null,
@@ -319,9 +326,14 @@ export function installToday({
     if (!item.choices) return el('span', { className: 'today-draft-title', text: item.task || item.said });
     const pick = select([['', '어느 일인지 골라 주세요'], ...item.choices.map(({ id, task, assignee }) => (
       [id, data.can_manage ? `${task} (${assignee})` : task])),
-    ...(item.title ? [['new', `목록에 없던 일: ${item.title}`]] : [])], item.id);
+    ...(item.title ? [['new', `목록에 없던 일, 끝낸 일로 남기기: ${item.title}`]] : [])], item.id);
     pick.setAttribute('aria-label', `「${item.said}」에 맞는 일`);
-    pick.addEventListener('change', () => { item.id = pick.value || null; checkDraft(); });
+    pick.addEventListener('change', () => {
+      // 고른 순간 화면에 보인 제목과 담당을 붙잡아 둔다.
+      const { task, assignee } = item.choices.find(({ id }) => id === pick.value) || {};
+      Object.assign(item, { id: pick.value || null, task, assignee });
+      checkDraft();
+    });
     return pick;
   }
 
@@ -343,10 +355,9 @@ export function installToday({
 
   function submitDraft() {
     if (sayButton.disabled) return;
-    const known = new Map(knownTasks().map((task) => [task.id, task]));
     const items = draft.filter(({ op }) => op !== 'none').map((item) => (item.id === 'new'
-      ? { op: 'create', task: item.title, assignee: data.my_seat || data.seats?.[0], done: true, note: item.note }
-      : { ...item, ...(item.op === 'create' ? {} : shown(known.get(item.id) || item)) }));
+      ? { op: 'create', task: item.title, assignee: item.owner, done: true, note: item.note }
+      : item));
     const counted = items.length;
     sayText.readOnly = true;
     void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
