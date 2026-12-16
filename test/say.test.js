@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { EXAMPLES, managerExample, findTask, readDate, readSaying, toTitle } from '../modules/say.js';
+import { EXAMPLES, managerExample, findTask, readDate, readSaying, readSignature, signText, toTitle } from '../modules/say.js';
 
 const TODAY = '2026-12-16'; // 수요일
 const NAMES = ['홍길동', '김철수', '박영희', '이민지'];
@@ -283,6 +283,17 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('오늘 냉동고 온도 기록하고 포장지 발주').map(({ task }) => task)).toEqual(['냉동고 온도 기록', '포장지 발주']);
     expect(boss('오늘 선반 청소하고 계약서 검토')).toHaveLength(2);
     expect(boss('선반 치우고 계좌 확인')).toHaveLength(2);
+  });
+
+  test('맨 앞 세 글자 서명과 작성·지시·승인 줄을 떼고 나머지만 일로 읽는다', () => {
+    const { by, rest } = readSignature('[CHC→SOX*]\n작성자: [CHX]\n지시: 홍길동 12번\n상세페이지 끝났어');
+    expect(by).toEqual({ code: 'SOX', from: 'CHC', auto: true, author: 'CHX', directed: '홍길동 12번' });
+    expect(boss(rest)).toMatchObject([{ op: 'done', id: '3' }]);
+    expect(readSignature('[C?X] 샘플 발송 끝났어')).toEqual({ by: { code: 'C?X' }, rest: '샘플 발송 끝났어' });
+    for (const text of ['[긴급] 재고 확인', '[B2B] 견적서', '[SNS] 게시', '[NEW] 상품', 'CHC 재고 확인', '승인: 홍길동', '재고 확인 [CHC]', '']) {
+      expect(readSignature(text)).toEqual({ by: null, rest: text });
+    }
+    expect([signText({ code: 'CHX' }), signText(by)]).toEqual(['[CHX]', '[CHC→SOX*]']);
   });
 
   test('화면에 띄우는 예시는 모두 읽을 수 있고, 이미 있는 일은 다시 만들지 않는다', () => {

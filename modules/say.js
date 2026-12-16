@@ -161,6 +161,30 @@ export function toTitle(text) {
   return (short || rest).trim();
 }
 
+const CODE = '[CJNSAPT?][A-Z0-9?][XCGAPB?]';
+const SIGN = new RegExp(`^\\s*\\[\\s*(?:(${CODE})\\s*(?:→|->)\\s*)?(${CODE})(\\*)?\\s*\\]\\s*`);
+const SIGN_FACTS = { 요청: 'requested', 지시: 'directed', 승인: 'approved' };
+
+/** 세 글자 서명. *는 정기 실행, 화살표는 앞사람에게서 넘겨받은 것이다. */
+export const signText = ({ code, from, auto }) => `[${from ? `${from}→` : ''}${code}${auto ? '*' : ''}]`;
+
+/**
+ * AI가 적은 글의 맨 앞 서명 [소유자+기기+앱]과 바로 아래의 「작성·요청·지시·승인」 줄을 떼어 낸다.
+ * @returns by는 서명이 없으면 null, rest는 할 일이 적힌 나머지 글
+ */
+export function readSignature(text) {
+  const found = SIGN.exec(text);
+  if (!found) return { by: null, rest: text };
+  const by = { code: found[2], ...(found[1] ? { from: found[1] } : {}), ...(found[3] ? { auto: true } : {}) };
+  let rest = text.slice(found[0].length);
+  for (let fact; (fact = /^\s*(작성|요청|지시|승인)자?\s*[::]\s*(.+?)\s*(?:\n|$)/.exec(rest)); rest = rest.slice(fact[0].length)) {
+    const author = fact[1] === '작성' && SIGN.exec(fact[2]);
+    if (author) [, , by.author] = author;
+    else if (SIGN_FACTS[fact[1]]) by[SIGN_FACTS[fact[1]]] = fact[2];
+  }
+  return { by, rest };
+}
+
 function clauses(text, who) {
   const lines = text.replace(/\r/g, '').split('\n')
     .flatMap((line) => line.split(/\s(?=\d{1,2}[.)]\s)/))

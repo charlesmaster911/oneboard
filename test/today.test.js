@@ -115,6 +115,36 @@ describe('오늘 화면', () => {
     ]);
   });
 
+  test('서명을 붙인 글은 그 서명으로 남기고, 일이 손을 바꾼 순서를 보여 준다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const by = { code: 'CHC' };
+    const read = { ...by, owner: '가', reading: '가 · 홈 · 클로드' };
+    const step = (at, over) => ({ at: `2026-12-17T0${at}:05:00Z`, person: '가', by: null, to: null, ...over });
+    const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '김철수', kind: 'person', tasks: [] }];
+    const handoffs = [{ title: '<b>제안서</b>', seat: '김철수', steps: [
+      step(0, { step: '다 만듦', by: { ...read, author: 'CHX', approved: '가 3번' } }), step(1, { step: '넘김', to: '김철수' })] },
+    ...Array.from({ length: 5 }, (_, index) => ({ title: `옛일 ${index}`, seat: null, steps: [step(0, { step: '끝냄' })] }))];
+    const { root, press } = await mount(() => ({ ...payload({ ...manager, top: [task('1', { task: '제안서' })] }), handoffs }), { flow, write, role: 'owner' });
+    const box = root.querySelector('.today-handoffs');
+    expect([...box.querySelectorAll('.today-id-cards > li')].map(({ textContent }) => textContent)).toEqual([
+      '가[CHC] 가 · 홈 · 클로드1번 · 마지막 12/17 09:05직접6번 · 마지막 12/17 10:05', '김철수아직 기록 없음']);
+    expect([...box.querySelectorAll('.today-chains > li:first-child ol li')].slice(0, 2).map(({ textContent }) => textContent)).toEqual([
+      '12/17 09:05다 만듦[CHC] 가 · 홈 · 클로드작성 [CHX] · 승인 가 3번', '12/17 10:05넘김 → 김철수가']);
+    expect([box.querySelector('b'), box.querySelector('summary').textContent]).toEqual([null, '나머지 1건 보기']);
+    speak(root, '[CHC]\n제안서 끝났어');
+    expect(root.querySelector('.today-signed').textContent).toBe('[CHC] 서명으로 남깁니다');
+    await press('이대로 넣기 (1건)');
+    expect(sent(write)).toMatchObject({ by, items: [{ op: 'done', id: '1', note: '제안서 끝났어' }] });
+    speak(root, '제안서 보냈어');
+    await press('이대로 넣기 (1건)');
+    expect(JSON.parse(write.mock.calls[1][1].body)).not.toHaveProperty('by');
+  });
+
+  test('인수인계 기록을 못 읽으면 비어 있다고 하지 않는다', async () => {
+    const { root } = await mount(() => ({ ...payload(), handoffs: null }));
+    expect(root.querySelector('.today-handoffs').textContent).toContain('불러오지 못했습니다');
+  });
+
   test('AI 자리에도 말로 일을 맡긴다', async () => {
     const write = vi.fn(async () => reply({ ok: true }));
     const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '온', kind: 'ai', tasks: [] }, { seat: '대표 폰(비서)', kind: 'ai', tasks: [] }];

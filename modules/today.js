@@ -1,5 +1,5 @@
 import { createElement, replaceChildren, setText } from './dom.js';
-import { EXAMPLES, managerExample, readSaying } from './say.js';
+import { EXAMPLES, managerExample, readSaying, readSignature, signText } from './say.js';
 
 const KINDS = {
   create: '새로 적기', done: '끝냄', sent: '나감', ready: '다 만듦', move: '미루기', wait: '답 기다림', block: '막힘', remove: '지우기', none: '넣지 않음',
@@ -37,6 +37,14 @@ function dayNumber(value) {
 
 function seoulDay(value) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(value));
+}
+
+// 「12/17 09:05」처럼 한국 시각으로 짧게 적는다.
+export function whenLabel(value) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(value)).map(({ type, value: part }) => [type, part]));
+  return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
 export function dayLabel(value) {
@@ -230,7 +238,7 @@ export function installToday({
 
   // 사람이 보고 누른 제목과 담당을 함께 보낸다. 그 사이 바뀌었으면 서버가 저장하지 않는다.
   const shown = ({ task, assignee }) => ({ task, assignee });
-  const sendSaid = (items) => send('/team/today/say', 'POST', { date: data.date, items });
+  const sendSaid = (items, by) => send('/team/today/say', 'POST', { date: data.date, items, ...(by ? { by } : {}) });
 
   // 되돌릴 값은 서버가 끝내기 바로 앞의 모습으로 준다.
   const canUndo = (result) => { view.undo = result?.undo?.length ? result.undo : null; };
@@ -273,6 +281,7 @@ export function installToday({
   sayBox.hidden = true;
   body.before(sayBox);
   let draft = [];
+  let signature = null;
 
   function knownTasks() {
     const own = data.seat === data.my_seat || data.can_manage ? allTasks() : [];
@@ -286,7 +295,9 @@ export function installToday({
 
   function readDraft() {
     if (!data) return;
-    draft = readSaying(sayText.value, {
+    const signed = readSignature(sayText.value);
+    signature = signed.by;
+    draft = readSaying(signed.rest, {
       today: data.date, me: data.my_seat || data.seats?.[0], manager: data.can_manage, names: rows.map(({ seat }) => seat), tasks: knownTasks(),
     });
     renderDraft();
@@ -294,6 +305,7 @@ export function installToday({
 
   function clearDraft() {
     sayText.value = '';
+    signature = null;
     draft = [];
     renderDraft();
   }
@@ -348,7 +360,8 @@ export function installToday({
     setText(sayError, '');
     sayExamples.hidden = draft.length > 0;
     sayActions.hidden = !draft.length;
-    replaceChildren(sayList, ...draft.map((item) => el('li', { className: item.op === 'none' ? 'is-none' : '' },
+    replaceChildren(sayList, ...(signature && draft.length ? [el('li', { className: 'today-signed' },
+      el('span', { text: `${signText(signature)} 서명으로 남깁니다` }))] : []), ...draft.map((item) => el('li', { className: item.op === 'none' ? 'is-none' : '' },
       pill(item.op === 'create' && item.done ? KINDS.done : KINDS[item.op], KIND_TONES[item.op]),
       draftSubject(item),
       el('span', { className: 'today-draft-facts', text: draftFacts(item) }),
@@ -369,7 +382,7 @@ export function installToday({
     sayText.readOnly = true;
     void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
       ? { op, task: task.trim(), date, due_date, done, note, ...(data.can_manage ? { assignee } : {}) }
-      : { op, id, date, note, task, assignee }))), {
+      : { op, id, date, note, task, assignee })), signature), {
       done: `${counted}건을 넣었습니다.`,
       settle: (result) => { clearDraft(); canUndo(result); },
       onError: (error) => setText(sayError, error.message),
@@ -612,6 +625,54 @@ export function installToday({
       el('div', { className: 'today-team-grid' }, cards));
   }
 
+  // 사람이 직접 한 일에는 이름만, AI가 한 일에는 서명과 풀어 쓴 말을 붙인다.
+  const actor = ({ by, person }) => (by ? `${signText(by)} ${by.reading}` : person || '이름 모름');
+
+  function renderHandoffs() {
+    const { handoffs } = data;
+    if (handoffs === undefined) return null;
+    const heading = el('div', { className: 'today-section-head' },
+      el('h3', { text: '신분증과 인수인계', attributes: { id: 'todayHandoffHeading' } }),
+      el('p', { text: '최근 7일, 누가 무엇으로 했고 누구에게 넘어갔는지' }));
+    const section = (...parts) => el('section', { className: 'today-handoffs', attributes: { 'aria-labelledby': 'todayHandoffHeading' } }, heading, ...parts);
+    if (!handoffs) return section(el('p', { className: 'today-empty', text: '기록을 불러오지 못했습니다. 새로고침해 주세요.' }));
+
+    const cards = new Map(peopleNames().map((name) => [name, new Map()]));
+    for (const { steps } of handoffs) {
+      for (const step of steps) {
+        const owner = step.by?.owner || step.person;
+        if (!owner) continue;
+        if (!cards.has(owner)) cards.set(owner, new Map());
+        const card = step.by ? `[${step.by.code}] ${step.by.reading}` : '직접';
+        const seen = cards.get(owner).get(card) || { count: 0, at: step.at };
+        cards.get(owner).set(card, { count: seen.count + 1, at: seen.at > step.at ? seen.at : step.at });
+      }
+    }
+    const stepLine = (step) => {
+      const facts = [
+        step.by?.author ? `작성 [${step.by.author}]` : null, step.by?.requested ? `요청 ${step.by.requested}` : null,
+        step.by?.directed ? `지시 ${step.by.directed}` : null, step.by?.approved ? `승인 ${step.by.approved}` : null,
+      ].filter(Boolean).join(' · ');
+      return el('li', {},
+        el('time', { text: whenLabel(step.at), attributes: { datetime: step.at } }),
+        el('strong', { text: step.to ? `${step.step} → ${step.to}` : step.step }),
+        el('span', { text: actor(step) }),
+        facts ? el('p', { className: 'today-facts', text: facts }) : null);
+    };
+    const chain = ({ title, seat, steps }) => el('li', {},
+      el('div', { className: 'today-task-head' }, el('span', { text: title }), el('small', { text: seat ? `지금 ${seat}` : '지운 일' })),
+      el('ol', {}, steps.map(stepLine)));
+    return section(
+      el('ul', { className: 'today-id-cards' }, [...cards].map(([owner, used]) => el('li', {},
+        el('h4', { text: owner }),
+        used.size ? [...used].map(([card, { count, at }]) => el('p', {},
+          el('span', { text: card }), el('small', { text: `${count}번 · 마지막 ${whenLabel(at)}` }))) : el('p', { className: 'today-empty', text: '아직 기록 없음' })))),
+      handoffs.length ? el('ul', { className: 'today-chains' }, handoffs.slice(0, 5).map(chain))
+        : el('p', { className: 'today-empty', text: '아직 넘겨받은 일이 없습니다. 지금부터 일을 맡기거나 끝내면 여기에 쌓입니다.' }),
+      handoffs.length > 5 ? el('details', {}, el('summary', { text: `나머지 ${handoffs.length - 5}건 보기` }),
+        el('ul', { className: 'today-chains' }, handoffs.slice(5).map(chain))) : null);
+  }
+
   function renderUnsent() {
     if (!data.unsent.length) return null;
     return el('section', { className: 'today-unsent', attributes: { 'aria-labelledby': 'todayUnsentHeading' } },
@@ -641,6 +702,7 @@ export function installToday({
     renderExamples();
     replaceChildren(body,
       el('div', { className: 'today-middle' }, renderMine(), renderTeam()),
+      renderHandoffs(),
       renderUnsent(),
       renderGoals());
   }
