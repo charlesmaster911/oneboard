@@ -540,7 +540,7 @@ export function installToday({
       ].filter(Boolean).join(' · ') }));
     return el('section', { className: 'today-team', attributes: { 'aria-labelledby': 'todayTeamHeading' } },
       el('div', { className: 'today-section-head' },
-        el('h3', { text: '팀 전체가 맡은 일', attributes: { id: 'todayTeamHeading' } })),
+        el('h3', { text: '팀 전체가 오늘 맡은 일', attributes: { id: 'todayTeamHeading' } })),
       el('div', { className: 'today-team-grid' }, people.map(({ seat, tasks }) => el('div', { attributes: { 'data-team-seat': seat } },
         el('h4', { text: `${seat} ${tasks.length}건` }),
         tasks.length
