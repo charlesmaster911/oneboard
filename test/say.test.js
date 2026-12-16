@@ -77,11 +77,16 @@ describe('말로 적은 글 읽기', () => {
 
   test('한 글자나 숫자가 우연히 들어간 일은 바로 고르지 않는다', () => {
     const only = (title) => [{ id: '1', task: title, assignee: '홍길동' }];
-    for (const [text, title] of [['1 지워 줘', '10월 정산'], ['1차 정산 지워 줘', '11차 정산'], ['A 지워 줘', 'A 계약서'], ['정산 1 지워 줘', '정산 12']]) {
+    for (const [text, title] of [['1 지워 줘', '10월 정산'], ['1차 정산 지워 줘', '11차 정산'], ['A 지워 줘', 'A 계약서'], ['정산 1 지워 줘', '정산 12'],
+      ['1/2인치 호스 발주 지워 줘', '12인치 호스 발주'], ['12인치 호스 발주 끝났어', '1/2인치 호스 발주'], ['1 2인치 호스 발주 끝났어', '12인치 호스 발주'],
+      ['2인치 호스 발주 지워 줘', '1/2인치 호스 발주'], ['1.5kg 포장 끝났어', '125kg 포장'], ['15kg 포장 지워 줘', '1.5kg 포장']]) {
       expect(boss(text, only(title))[0].id ?? null, text).toBeNull();
     }
     expect(boss('10월 정산 지워 줘', only('10월 정산'))[0]).toMatchObject({ op: 'remove', id: '1' });
     expect(boss('A 계약서 지워 줘', only('A 계약서'))[0]).toMatchObject({ op: 'remove', id: '1' });
+    for (const title of ['1/2인치 호스 발주', '12인치 호스 발주', '1.5kg 포장', '12/24 납품 확인']) {
+      expect(boss(`${title} 끝났어`, only(title))[0], title).toMatchObject({ op: 'done', id: '1' });
+    }
   });
 
   test('띄어쓰기가 다른 제목이 섞여 있어도 남의 일을 고르지 않는다', () => {

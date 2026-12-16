@@ -31,7 +31,7 @@ const NOT_VERB = /(?:하고|말고|라고|다고|냐고|자고|려고|빼고|있
 const SPLIT_AFTER_COMMA = new RegExp(`((?:${ACTION})|[가-힣]기)\\s*,\\s*`, 'g');
 const SENTENCE_END = /((?:[했났냈렸쳤왔갔됐혔웠았었봤썼]|있)(?:어|습니다|고|음)(?:요)?|(?:거|계획|예정)(?:야|이야|예요|이에요|고)|[가-힣]야\s?(?:돼|해|지)(?:요)?|같(?:아|고)(?:요)?|(?:미뤄|해|겨|려|워)\s?(?:줘|주세요)|할게(?:요)?)[\s,]+/g;
 const FILLER = /^(?:오늘\s*할\s*(?:일|것|거|세\s?가지|3\s?가지)(?:은|는)?|그러니까|그다음에?|그\s다음에?|다음으로|그리고|아\s참|이제|일단|우선|먼저|저기|나는|내가|저는|제가|어+|음+|아|그|뭐|또|나|저)(?:[\s,:]+|$)/;
-const BULLET = /^\s*(?:[-*•·]|\d{1,2}[.)]|(?:첫|두|세|네)\s?번째(?:는|로)?|첫째|둘째|셋째)[\s,:]*/;
+const BULLET = /^\s*(?:[-*•·]|\d{1,2}[.)](?!\d)|(?:첫|두|세|네)\s?번째(?:는|로)?|첫째|둘째|셋째)[\s,:]*/;
 
 const END = '(?:어|아|음|습니다|고|다|네|지|는데)?(?:요)?\\s*$';
 const REMOVE = /(?:지워|삭제해|빼)\s*(?:줘|주세요|줄래|버려)|(?:지워|삭제|삭제해)\s*$/;
@@ -171,7 +171,9 @@ function clauses(text, who) {
   return parts;
 }
 
-const letters = (text) => String(text || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+// 글자와 숫자만 남긴다. 「1/2인치」와 「12인치」가 같아지지 않게 숫자와 숫자 사이는 점으로 남긴다.
+const letters = (text) => String(text || '').toLowerCase()
+  .replace(/(\d)[^0-9a-z가-힣]+(?=\d)/g, '$1.').replace(/[^0-9a-z가-힣.]|(?<!\d)\.|\.(?!\d)/g, '');
 
 function keywords(text) {
   return text.split(/[\s,·/()]+/).map((word) => {
@@ -186,7 +188,7 @@ function mentions(task, word) {
   if (word.length === 1) return keywords(task).includes(word);
   const title = letters(task);
   return /^\d|\d$/.test(word)
-    ? new RegExp(`${/^\d/.test(word) ? '(?<!\\d)' : ''}${word}${/\d$/.test(word) ? '(?!\\d)' : ''}`).test(title)
+    ? new RegExp(`${/^\d/.test(word) ? '(?<![\\d.])' : ''}${word.replaceAll('.', '\\.')}${/\d$/.test(word) ? '(?![\\d.])' : ''}`).test(title)
     : title.includes(word);
 }
 
@@ -200,7 +202,7 @@ export function findTask(text, tasks) {
     const hit = words.filter((word) => title.includes(word)).reduce((sum, word) => sum + word.length, 0);
     return {
       task, score: hit / total, cover: hit / (title.length || 1),
-      sure: title === words.join('') || words.every((word) => mentions(task.task, word)),
+      sure: title === letters(words.join(' ')) || words.every((word) => mentions(task.task, word)),
     };
   }).filter(({ score }) => score >= 0.5).sort((left, right) => right.score - left.score || right.cover - left.cover);
   const [best, next] = scored;
