@@ -116,15 +116,14 @@ describe('오늘 화면', () => {
   });
 
   test('끝났어요는 한 번에 끝내고, 잘못 눌렀으면 되돌린다', async () => {
-    const write = vi.fn(async () => reply({ ok: true }));
+    const undo = [{ op: 'undo', id: '1', task: '일 1', assignee: '가', stage: 'working', ready: false, destination: '메일', note: '', wrote: ['reaction_note'] }];
+    const write = vi.fn(async () => reply({ ok: true, undo: write.mock.calls.length === 1 ? undo : [] }));
     const { press, status, root } = await mount(payload({ top: [task('1', { stage: 'working' })], waiting: [task('2')] }), { write });
     await press('끝났어요');
     expect(sent(write).items).toEqual([{ op: 'done', id: '1', task: '일 1', assignee: '가' }]);
     expect(status()).toBe('끝냈습니다: 일 1');
     await press('방금 끝낸 일 되돌리기: 일 1');
-    expect(JSON.parse(write.mock.calls[1][1].body).items).toEqual([
-      { op: 'undo', id: '1', task: '일 1', assignee: '가', stage: 'working', ready: false, destination: '메일' },
-    ]);
+    expect(JSON.parse(write.mock.calls[1][1].body).items).toEqual(undo);
     expect(root.querySelector('.today-undo')).toBeNull();
     await press('오늘 하기');
     expect(JSON.parse(write.mock.calls[2][1].body).ids).toEqual(['2', '1']);
@@ -179,20 +178,19 @@ describe('오늘 화면', () => {
   });
 
   test('말로 끝낸 일도 남의 일까지 한 번에 되돌린다', async () => {
-    const write = vi.fn(async () => reply({ ok: true, released: 0 }));
-    const flow = [{ seat: '나', kind: 'person', tasks: [{ id: '7', title: '창고 계약', stage: 'working', ready: true, destination: '메일' }] }];
+    const undo = [{ op: 'undo', id: '1', task: '제안서', stage: 'received' }, { op: 'undo', id: '7', task: '창고 계약', assignee: '나', stage: 'working' }];
+    const write = vi.fn(async () => reply({ ok: true, undo }));
+    const flow = [{ seat: '나', kind: 'person', tasks: [{ id: '7', title: '창고 계약' }] }];
     const { root, press } = await mount(payload({ ...manager, top: [task('1', { task: '제안서', stage: 'received' })] }), { write, role: 'owner', flow });
     speak(root, '제안서 끝났어. 창고 계약 끝났어');
     await press('이대로 넣기 (2건)');
     await press('방금 끝낸 일 되돌리기: 제안서, 창고 계약');
-    expect(JSON.parse(write.mock.calls[1][1].body).items).toMatchObject([
-      { op: 'undo', id: '1', stage: 'received' }, { op: 'undo', id: '7', assignee: '나', stage: 'working', ready: true, destination: '메일' },
-    ]);
+    expect(JSON.parse(write.mock.calls[1][1].body).items).toEqual(undo);
   });
 
   test('저장을 기다리는 사이 계정이 바뀌면 앞 사람의 일을 보이지 않는다', async () => {
     let finish;
-    const write = vi.fn(() => new Promise((resolve) => { finish = () => resolve(reply({ ok: true, released: 0 })); }));
+    const write = vi.fn(() => new Promise((resolve) => { finish = () => resolve(reply({ ok: true, undo: [{ op: 'undo', id: '1', task: '대표만 보는 일' }] })); }));
     let mine = '대표만 보는 일';
     const { root, press, board } = await mount(() => payload({ ...(mine === '내 일' ? {} : manager), top: [task('1', { task: mine })] }), { write, role: 'owner' });
     await press('끝났어요');
@@ -207,7 +205,7 @@ describe('오늘 화면', () => {
   });
 
   test('남의 기다림이 풀렸으면 되돌리기를 내놓지 않는다', async () => {
-    const { root, press } = await mount(payload({ top: [task('1')] }), { write: async () => reply({ ok: true, released: 1 }) });
+    const { root, press } = await mount(payload({ top: [task('1')] }), { write: async () => reply({ ok: true, undo: [] }) });
     await press('끝났어요');
     expect(root.querySelector('.today-undo')).toBeNull();
   });
@@ -271,6 +269,24 @@ describe('오늘 화면', () => {
     expect(member.root.querySelector('.today-seat')).toBeNull();
   });
 
+  test('고치기는 손댄 칸만 보내고, 손댄 것이 없으면 보내지 않고 닫는다', async () => {
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, press } = await mount(payload({ ...manager, top: [task('1', { memo: '옛 메모', reaction_note: '옛 반응', dispatch_record: '옛 기록' })] }), { write, role: 'owner' });
+    const submit = async (change) => {
+      await press('고치기');
+      const form = root.querySelector('[data-detail]');
+      change(form.elements);
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      await settle();
+    };
+    await submit(() => {});
+    expect([write.mock.calls.length, root.querySelector('[data-detail]')]).toEqual([0, null]);
+    await submit((fields) => { fields.memo.value = '새 메모'; });
+    expect(JSON.parse(write.mock.calls[0][1].body)).toEqual({ memo: '새 메모' });
+    await submit((fields) => { fields.reaction_note.value = ''; });
+    expect(Object.keys(JSON.parse(write.mock.calls[1][1].body))).toEqual(['reaction_note']);
+  });
+
   test('정해진 기한은 팀원 화면에서 잠기고 보내지 않는다', async () => {
     const write = vi.fn(async () => reply({}));
     const { root, press } = await mount(payload({ top: [task('1')] }), { write });
@@ -278,12 +294,11 @@ describe('오늘 화면', () => {
     const form = root.querySelector('[data-detail]');
     expect(form.elements.due_date.disabled).toBe(true);
     expect(form.elements.assignee).toBeUndefined();
-    await press('저장', form);
+    form.elements.memo.value = '적은 글';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
-    expect(JSON.parse(write.mock.calls[0][1].body)).not.toHaveProperty('due_date');
-    // 서버는 팀원이 보낸 제목을 받지 않고 저장 전체를 거절한다.
-    expect(JSON.parse(write.mock.calls[0][1].body)).not.toHaveProperty('task');
+    // 서버는 팀원이 보낸 제목과 기한을 받지 않고 저장 전체를 거절한다.
+    expect(JSON.parse(write.mock.calls[0][1].body)).toEqual({ memo: '적은 글' });
   });
 
   test('로그아웃하면 앞 사람의 목록을 바로 지운다', async () => {

@@ -9,7 +9,7 @@ export const EXAMPLES = [
 ];
 export const managerExample = (name) => `${name.length === 3 ? name.slice(1) : name}한테 금요일까지 거래처 견적서 맡겨 줘`;
 
-const ACTION = '확인|정리|발주|작성|수정|발송|촬영|미팅|회의|통화|전화|검토|등록|업로드|예약|주문|결제|정산|보고|준비|교육|조사|기획|세팅|설정|견적|입금|신청|답장|회신|연락|방문|출고|입고|포장|편집|디자인|점검|체크|마무리|공유|전달|결정|계약|문의|협의|논의|분석|테스트|배송|섭외|게시|제작|설치|인수인계|면담|상담|이관|교체|취소|환불|요청|제출|청소|구매|판매|집계|업데이트';
+const ACTION = '확인|정리|발주|작성|수정|발송|촬영|미팅|회의|통화|전화|검토|등록|업로드|예약|주문|결제|정산|보고|준비|교육|조사|기획|세팅|설정|견적|입금|신청|답장|회신|연락|방문|출고|입고|포장|편집|디자인|점검|체크|마무리|공유|전달|결정|계약|문의|협의|논의|분석|테스트|배송|섭외|게시|제작|설치|인수인계|면담|상담|이관|교체|취소|환불|요청|제출|청소|구매|판매|집계|업데이트|기록|측정|세척|소독|분류|답변|접수|안내';
 // [이어 말하는 꼴, 앞으로 할 꼴, 제목에 적을 꼴]
 const VERBS = [
   ['알아보고', '알아볼|알아봐야', '알아보기'], ['살펴보고', '살펴볼|살펴봐야', '살펴보기'], ['물어보고', '물어볼|물어봐야', '물어보기'],
@@ -24,9 +24,9 @@ const VERBS = [
 ];
 const TAIL = '(?:\\s*(?:거예요|이에요|예요|입니다|주세요|려고|예정|거|것|게|돼|되|될|해|할|하|같|고|야|이|요|다|지|줘|어|아|겠|함|임))*\\s*$';
 
-const SPLIT_AFTER_ACTION = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고)(?:요)?[\\s,]+`, 'g');
+const SPLIT_AFTER_ACTION = new RegExp(`((?:${ACTION})(?:도|을|를)?\\s?하고)(?:요)?[\\s,]+(?!있|계|싶)`, 'g');
 // 「고르고」「옮기고」처럼 이어 말한 동사 뒤에서 나눈다. 「재고」「광고」처럼 「고」로 끝나는 이름말은 나누지 않는다.
-const SPLIT_AFTER_VERB = /(\S*[가-힣]고)(?:요)?[\s,]+/g;
+const SPLIT_AFTER_VERB = /(\S*[가-힣]고)(?:요)?[\s,]+(?!있|계|싶)/g;
 const NOT_VERB = /(?:하고|말고|라고|다고|냐고|자고|려고|빼고|있고|없고|않고|싶고|같고|(?:재|광|창|신|참|경|사|최|중|입|출|권|해|원|로|회|잔|금|예|공|부|비|문|서|충|냉장|냉동)고)$|^그리고$|(?<![아어여펴해])보고$/;
 const SPLIT_AFTER_COMMA = new RegExp(`((?:${ACTION})|[가-힣]기)\\s*,\\s*`, 'g');
 const SENTENCE_END = /((?:[했났냈렸쳤왔갔됐혔웠았었봤썼]|있)(?:어|습니다|고|음)(?:요)?|(?:거|계획|예정)(?:야|이야|예요|이에요|고)|[가-힣]야\s?(?:돼|해|지)(?:요)?|같(?:아|고)(?:요)?|(?:미뤄|해|겨|려|워)\s?(?:줘|주세요)|할게(?:요)?)[\s,]+/g;
@@ -322,8 +322,11 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       return change('remove', rest.replace(new RegExp(`(?:${REMOVE.source}).*$`), '')) || lost('remove');
     }
     if (MOVE.test(rest)) {
-      const when = readDate(rest, today);
-      const date = when.date && when.date > today ? when.date : shift(today, 1);
+      // 「이틀만 미뤄 줘」「3일 더 미뤄 줘」는 오늘부터 그만큼 뒤다. 「1월 3일 미뤄 줘」는 날짜다.
+      const delay = /(?<![월달])(?:^|\s)(하루|이틀|사흘|나흘|일주일|(\d{1,2})(일|주))(?:만|정도|쯤)?(?:\s?더)?\s*(?=미|연기)/.exec(rest);
+      const days = delay && ({ 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 일주일: 7 }[delay[1]] || delay[2] * (delay[3] === '주' ? 7 : 1));
+      const when = readDate(delay ? rest.replace(delay[0], ' ') : rest, today);
+      const date = when.date && when.date > today ? when.date : shift(today, days || 1);
       const subject = when.rest.replace(new RegExp(`(?:${MOVE.source}).*$`), '');
       return change('move', subject, { date }) || lost('move', { date });
     }

@@ -232,20 +232,19 @@ export function installToday({
   const shown = ({ task, assignee }) => ({ task, assignee });
   const sendSaid = (items) => send('/team/today/say', 'POST', { date: data.date, items });
 
+  // 되돌릴 값은 서버가 끝내기 바로 앞의 모습으로 준다.
+  const canUndo = (result) => { view.undo = result?.undo?.length ? result.undo : null; };
   const titles = (tasks) => tasks.map(({ task }) => task).join(', ');
 
   function undo(tasks) {
-    void save(() => sendSaid(tasks.map((task) => ({
-      op: 'undo', id: task.id, ...shown(task), stage: task.stage, ready: task.ready, destination: task.destination,
-      ...(task.recorded || task.dispatch_record ? { recorded: true } : {}),
-    }))), { done: `되돌렸습니다: ${titles(tasks)}` });
+    void save(() => sendSaid(tasks), { done: `되돌렸습니다: ${titles(tasks)}` });
   }
 
   function finish(task) {
     // 끝내면 기다리던 쪽의 연결도 풀린다. 그 연결은 되돌려도 살아나지 않아 먼저 묻는다.
     if (task.blocks_others && !globalThis.confirm(`다른 사람이 기다리는 일입니다. 「${task.task}」을 끝냈다고 할까요?`)) return;
     void save(() => sendSaid([{ op: 'done', id: task.id, ...shown(task) }]), {
-      done: `끝냈습니다: ${task.task}`, settle: (result) => { view.undo = result?.released ? null : [task]; },
+      done: `끝냈습니다: ${task.task}`, settle: canUndo,
     });
   }
 
@@ -367,15 +366,12 @@ export function installToday({
       ? { op: 'create', task: item.title, assignee: item.owner, done: true, note: item.note }
       : item));
     const counted = items.length;
-    const before = new Map(knownTasks().map((task) => [task.id, task]));
-    const finished = items.filter(({ op }) => op === 'done').map(({ id, task, assignee }) => ({ ...before.get(id), task, assignee }))
-      .filter(({ stage }) => stage);
     sayText.readOnly = true;
     void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
       ? { op, task: task.trim(), date, due_date, done, note, ...(data.can_manage ? { assignee } : {}) }
       : { op, id, date, note, task, assignee }))), {
       done: `${counted}건을 넣었습니다.`,
-      settle: (result) => { clearDraft(); view.undo = finished.length && !result?.released ? finished : null; },
+      settle: (result) => { clearDraft(); canUndo(result); },
       onError: (error) => setText(sayError, error.message),
     }).finally(() => { sayText.readOnly = false; });
   }
@@ -417,13 +413,18 @@ export function installToday({
 
     function submit(event) {
       event.preventDefault();
-      const patch = { ...readForm(form, DETAIL_FIELDS), memo: memo.value.trim() };
-      if (manager && !patch.task) {
+      const now = readForm(form, DETAIL_FIELDS);
+      if (manager && !now.task) {
         showFormError(form, { message: '할 일을 적어 주세요.', field: 'task' });
         return;
       }
+      // 손댄 칸만 보낸다. 그 사이 다른 사람이 적은 칸을 옛 값으로 덮지 않는다.
+      const patch = Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== opened[name]));
+      if ('waiting_for' in patch && 'waiting_task_id' in now) patch.waiting_task_id = now.waiting_task_id;
+      if (memo.value.trim() !== (task.memo || '').trim()) patch.memo = memo.value.trim();
       const owner = form.elements.assignee?.value;
       if (owner && owner !== task.assignee) patch.assignee = owner;
+      if (!Object.keys(patch).length) { closeDetail(); return; }
       void save(() => patchTask(task.id, patch), {
         done: patch.assignee ? `${task.task}: ${patch.assignee}에게 넘겼습니다.` : `${patch.task || task.task}: 저장했습니다.`,
         settle: () => { view.openId = null; },
@@ -462,6 +463,7 @@ export function installToday({
           done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
         });
       }) : null));
+    const opened = readForm(form, DETAIL_FIELDS);
     return form;
   }
 

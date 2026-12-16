@@ -275,6 +275,14 @@ describe('말로 적은 글 읽기', () => {
     expect(member('오늘 사진 고르기')[0]).toMatchObject({ op: 'create', assignee: '이민지' });
   });
 
+  test('며칠 미루자는 말은 오늘부터 세고, 기다리고 있다는 말은 나누지 않는다', () => {
+    for (const [text, date] of [['이틀만 미뤄 줘', '2026-12-18'], ['3일 더 미뤄 줘', '2026-12-19'], ['일주일 미뤄 줘', '2026-12-23'], ['2주 연기해 줘', '2026-12-30'], ['1월 3일로 미뤄 줘', '2027-01-03']]) {
+      expect(boss(`상세페이지 ${text}`), text).toMatchObject([{ op: 'move', id: '3', date }]);
+    }
+    expect(boss('상세페이지는 인쇄소 답 기다리고 있어')).toMatchObject([{ op: 'wait', id: '3', note: '인쇄소' }]);
+    expect(boss('오늘 냉동고 온도 기록하고 포장지 발주').map(({ task }) => task)).toEqual(['냉동고 온도 기록', '포장지 발주']);
+  });
+
   test('화면에 띄우는 예시는 모두 읽을 수 있고, 이미 있는 일은 다시 만들지 않는다', () => {
     for (const text of [...EXAMPLES, managerExample('김철수')]) expect(boss(text).every(({ op }) => op !== 'none' || text === EXAMPLES[0]), text).toBe(true);
     expect(brief(boss(managerExample('김철수')))).toEqual([{ op: 'create', task: '거래처 견적서', assignee: '김철수', due_date: '2026-12-18' }]);
