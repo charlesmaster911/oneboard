@@ -5,6 +5,7 @@ import * as collaboration from './collaboration.js';
 import * as workspace from './workspace.js';
 import { installDailySales } from './daily-sales.js';
 import { installSalesStrategy } from './sales-strategy.js';
+import { installDevices } from './devices.js';
 import { installToday } from './today.js';
 import { installJandiArchive } from './jandi-archive.js';
 
@@ -77,6 +78,7 @@ export function renderPlatformDetail(target, rows = []) {
 export function bootOneBoard() {
   const dailySales = installDailySales({ fetcher: apiFetch });
   const salesStrategy = installSalesStrategy({ fetcher: apiFetch });
+  const devices = installDevices(apiFetch);
   const today = installToday({ fetcher: apiFetch });
   const jandiArchive = installJandiArchive({ fetcher: apiFetch });
   const gate = createAuthenticatedSessionGate();
@@ -93,6 +95,7 @@ export function bootOneBoard() {
     dailySales.setUser(user);
     salesStrategy.setUser(user);
     today.setUser(user);
+    devices.setUser(user);
     jandiArchive.setUser(user);
     gate.publish(user);
     announceAuthTransition(user, reason);

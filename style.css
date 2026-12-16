@@ -3111,3 +3111,17 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .jandi-note { font-size:12px; color:#475569; }
 .jandi-archive button:focus-visible,.jandi-archive input:focus-visible,.jandi-archive select:focus-visible,.jandi-detail:focus-visible { outline:2px solid #2563EB; outline-offset:2px; }
 @media(max-width:860px) { .jandi-archive {padding:16px;} .jandi-search,.jandi-layout {grid-template-columns:minmax(0,1fr);} .jandi-detail {position:static; max-height:none;} }
+
+#devicePanel { margin:16px 0; padding:18px; border:1px solid #d9e1ea; background:white; border-radius:14px; color:#192c42; }
+#devicePanel p { font-size:13px; line-height:1.6; color:#4d5f75; margin:10px 0; }
+#devicePanel p:empty { display:none; }
+.device-head { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.device-head h3 { font-size:17px; margin:0 auto 0 0; }
+.device-head select { width:auto; max-width:100%; padding:8px; border:1px solid #bdcada; border-radius:8px; background:white; color:inherit; }
+.device-head strong { font-size:14px; }
+.device-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px; }
+.device-grid article { background:#f6f9fc; border:1px solid #dce4ef; border-radius:10px; padding:14px; min-width:0; font-size:14px; overflow-wrap:anywhere; }
+.device-grid span,.device-grid small { display:block; margin-top:5px; font-size:13px; color:#53667c; }
+.device-grid div { border-top:1px solid #dce4ef; margin-top:12px; padding-top:10px; color:#174a99; font-weight:600; }
+.device-grid small { font-weight:400; }
+.device-grid .device-recent { color:#00664e; font-weight:600; }
