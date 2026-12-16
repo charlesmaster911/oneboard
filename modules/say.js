@@ -161,9 +161,9 @@ export function toTitle(text) {
   return (short || rest).trim();
 }
 
-const CODE = '[CJNSAPT?][A-Z0-9?][XCGAPB?]';
+const CODE = '[CJNSAPT?][HOMSP12?][XCGAPB?]';
 const SIGN = new RegExp(`^\\s*\\[\\s*(?:(${CODE})\\s*(?:→|->)\\s*)?(${CODE})(\\*)?\\s*\\]\\s*`);
-const SIGN_FACTS = { 요청: 'requested', 지시: 'directed', 승인: 'approved' };
+const SIGN_FACTS = { 작성: 'author', 요청: 'requested', 지시: 'directed', 승인: 'approved' };
 
 /** 세 글자 서명. *는 정기 실행, 화살표는 앞사람에게서 넘겨받은 것이다. */
 export const signText = ({ code, from, auto }) => `[${from ? `${from}→` : ''}${code}${auto ? '*' : ''}]`;
@@ -177,10 +177,12 @@ export function readSignature(text) {
   if (!found) return { by: null, rest: text };
   const by = { code: found[2], ...(found[1] ? { from: found[1] } : {}), ...(found[3] ? { auto: true } : {}) };
   let rest = text.slice(found[0].length);
-  for (let fact; (fact = /^\s*(작성|요청|지시|승인)자?\s*[::]\s*(.+?)\s*(?:\n|$)/.exec(rest)); rest = rest.slice(fact[0].length)) {
-    const author = fact[1] === '작성' && SIGN.exec(fact[2]);
-    if (author) [, , by.author] = author;
-    else if (SIGN_FACTS[fact[1]]) by[SIGN_FACTS[fact[1]]] = fact[2];
+  // 서명과 같은 줄에 이어 적은 말은 모두 할 일이다.
+  while (found[0].includes('\n')) {
+    const fact = /^\s*(작성|요청|지시|승인)자?[^\S\n]*[::]([^\n]*)(?:\n|$)/.exec(rest);
+    if (!fact) break;
+    if (fact[2].trim()) by[SIGN_FACTS[fact[1]]] = fact[2].trim();
+    rest = rest.slice(fact[0].length);
   }
   return { by, rest };
 }

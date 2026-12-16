@@ -650,7 +650,7 @@ export function installToday({
     }
     const stepLine = (step) => {
       const facts = [
-        step.by?.author ? `작성 [${step.by.author}]` : null, step.by?.requested ? `요청 ${step.by.requested}` : null,
+        step.by?.author ? `작성 ${step.by.author}` : null, step.by?.requested ? `요청 ${step.by.requested}` : null,
         step.by?.directed ? `지시 ${step.by.directed}` : null, step.by?.approved ? `승인 ${step.by.approved}` : null,
       ].filter(Boolean).join(' · ');
       return el('li', {},

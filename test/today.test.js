@@ -122,7 +122,7 @@ describe('오늘 화면', () => {
     const step = (at, over) => ({ at: `2026-12-17T0${at}:05:00Z`, person: '가', by: null, to: null, ...over });
     const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '김철수', kind: 'person', tasks: [] }];
     const handoffs = [{ title: '<b>제안서</b>', seat: '김철수', steps: [
-      step(0, { step: '다 만듦', by: { ...read, author: 'CHX', approved: '가 3번' } }), step(1, { step: '넘김', to: '김철수' })] },
+      step(0, { step: '다 만듦', by: { ...read, author: '[CHX]', approved: '가 3번' } }), step(1, { step: '넘김', to: '김철수' })] },
     ...Array.from({ length: 5 }, (_, index) => ({ title: `옛일 ${index}`, seat: null, steps: [step(0, { step: '끝냄' })] }))];
     const { root, press } = await mount(() => ({ ...payload({ ...manager, top: [task('1', { task: '제안서' })] }), handoffs }), { flow, write, role: 'owner' });
     const box = root.querySelector('.today-handoffs');

@@ -287,12 +287,14 @@ describe('말로 적은 글 읽기', () => {
 
   test('맨 앞 세 글자 서명과 작성·지시·승인 줄을 떼고 나머지만 일로 읽는다', () => {
     const { by, rest } = readSignature('[CHC→SOX*]\n작성자: [CHX]\n지시: 홍길동 12번\n상세페이지 끝났어');
-    expect(by).toEqual({ code: 'SOX', from: 'CHC', auto: true, author: 'CHX', directed: '홍길동 12번' });
+    expect(by).toEqual({ code: 'SOX', from: 'CHC', auto: true, author: '[CHX]', directed: '홍길동 12번' });
     expect(boss(rest)).toMatchObject([{ op: 'done', id: '3' }]);
     expect(readSignature('[C?X] 샘플 발송 끝났어')).toEqual({ by: { code: 'C?X' }, rest: '샘플 발송 끝났어' });
-    for (const text of ['[긴급] 재고 확인', '[B2B] 견적서', '[SNS] 게시', '[NEW] 상품', 'CHC 재고 확인', '승인: 홍길동', '재고 확인 [CHC]', '']) {
+    for (const text of ['[긴급] 재고 확인', '[B2B] 견적서', '[SNS] 게시', '[NEW] 상품', '[SLA] 견적서 끝났어', 'CHC 재고 확인', '승인: 홍길동', '재고 확인 [CHC]', '']) {
       expect(readSignature(text)).toEqual({ by: null, rest: text });
     }
+    expect(readSignature('[SOX]\n작성: 홍길동\n요청:\n상세페이지 끝났어')).toEqual({ by: { code: 'SOX', author: '홍길동' }, rest: '상세페이지 끝났어' });
+    expect(readSignature('[SOX] 요청: 재고 확인').rest).toBe('요청: 재고 확인');
     expect([signText({ code: 'CHX' }), signText(by)]).toEqual(['[CHX]', '[CHC→SOX*]']);
   });
 
