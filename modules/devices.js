@@ -59,6 +59,8 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     clear.className = 'today-text-button';
     const notice = el('p',{ attributes:{role:'status'} });
     const list = el('div', {className:'device-grid'});
+    const guide = el('details', {});
+    guide.hidden = true;
     const scope = text('p','');
     const info = text('p','등록하면 원보드 탭이 보일 때 2분마다 접속을 알립니다. 기기명은 직접 선택하며 본인과 대표가 마지막 접속 시각을 7일간 볼 수 있습니다. AI 업무는 최근 7일 서명 기록이며 실행 중임을 보증하지 않습니다.');
     const current = text('strong','');
@@ -69,7 +71,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     }
     select.onchange = label;
     form.append(current,select,save,clear);
-    root.append(header,info,form,notice,scope,list);
+    root.append(header,info,form,notice,scope,list,guide);
     root.hidden = false;
     label();
 
@@ -77,6 +79,11 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       const rows = deviceRows(data);
       const now = Date.parse(data.now);
       scope.textContent = (data.all ? '전체' : '내 계정') + ' · ' + stamp(data.now) + ' 기준 (한국 시간) · 최근 접속 기준 5분 · 확인 대기는 사용 여부 미확인';
+      guide.replaceChildren(text('summary','서명 읽는 법'),
+        text('p','AI가 남긴 글 앞의 [CHC] 같은 세 글자는 누구의 AI가 어느 기기에서 어느 앱으로 일했는지를 뜻합니다.'),
+        ...[['첫 글자, 누구의 AI', data.owners], ['둘째 글자, 기기', data.labels], ['셋째 글자, 앱', data.apps]]
+          .map(([name, letters]) => text('p', name + ': ' + Object.entries(letters).map(([code, label]) => code + ' ' + label).join(', '))));
+      guide.hidden = false;
       list.replaceChildren();
       if (!rows.length) list.append(text('p','등록된 접속이나 최근 서명 기록이 없습니다.'));
       for (const r of rows) {

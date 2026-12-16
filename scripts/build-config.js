@@ -30,6 +30,8 @@ for (const moduleName of publicModules) {
 }
 
 const output = resolve(process.env.ONEBOARD_CONFIG_OUTPUT || join(distRoot, 'config.js'));
-const config = { googleClientId, apiBase };
+// 화면이 저장 직전에 자기가 옛 화면인지 알아보는 번호.
+const build = String(process.env.RENDER_GIT_COMMIT || '').trim();
+const config = { googleClientId, apiBase, ...(build ? { build } : {}) };
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, `window.ONEBOARD_CONFIG = Object.freeze(${JSON.stringify(config, null, 2)});\n`, { mode: 0o644 });

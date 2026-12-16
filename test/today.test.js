@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { dayLabel, dueLabel, installToday } from '../modules/today.js';
+import { dayLabel, dueLabel, installToday, isStale } from '../modules/today.js';
 
 const DATE = '2026-12-15';
 const task = (id, over = {}) => ({
@@ -138,6 +138,54 @@ describe('오늘 화면', () => {
     speak(root, '제안서 보냈어');
     await press('이대로 넣기 (1건)');
     expect(JSON.parse(write.mock.calls[1][1].body)).not.toHaveProperty('by');
+  });
+
+  test('배포 전에 열어 둔 옛 화면에서는 저장하지 않고 적은 글을 그대로 둔다', async () => {
+    const answer = (text, ok = true) => async () => ({ ok, text: async () => text });
+    const config = (build) => `window.ONEBOARD_CONFIG = Object.freeze(${JSON.stringify({ apiBase: 'x', ...(build ? { build } : {}) }, null, 2)});`;
+    expect(await isStale('', answer(config('new2')))).toBe(false);
+    expect(await isStale('old1', answer(config('old1')))).toBe(false);
+    expect(await isStale('old1', answer(config('new2')))).toBe(true);
+    for (const read of [answer('점검 중'), answer(config()), answer(config('new2'), false), async () => { throw new Error('offline'); }]) {
+      expect(await isStale('old1', read)).toBe(false);
+    }
+    vi.stubGlobal('ONEBOARD_CONFIG', { build: 'old1' });
+    vi.stubGlobal('fetch', answer(config('new2')));
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, press } = await mount(payload(), { write });
+    const box = speak(root, '견적서 쓰고');
+    await press('이대로 넣기 (1건)');
+    await settle();
+    vi.unstubAllGlobals();
+    expect(write).not.toHaveBeenCalled();
+    expect(box.value).toBe('견적서 쓰고');
+    expect(root.querySelector('.today-say [role=alert]').textContent).toContain('새로고침');
+  });
+
+  test('새 화면인지 묻는 사이 다른 사람이 로그인하면 앞 사람의 글을 보내지 않는다', async () => {
+    let answer;
+    vi.stubGlobal('ONEBOARD_CONFIG', { build: 'same' });
+    vi.stubGlobal('fetch', () => new Promise((resolve) => { answer = resolve; }));
+    const write = vi.fn(async () => reply({ ok: true }));
+    const { root, board, press } = await mount(payload(), { write });
+    speak(root, '견적서 쓰고');
+    await press('이대로 넣기 (1건)');
+    board.setUser(null);
+    board.setUser({ id: 'u2', role: 'member' });
+    answer({ ok: true, text: async () => '"build": "same"' });
+    await settle();
+    vi.unstubAllGlobals();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  test('「처리」로 시작하는 업무 제목을 도입 문구로 삼키지 않는다', async () => {
+    const { root } = await mount(payload());
+    for (const title of ['처리내역서작성', '처리예정표작성', '처리합의서작성', '진행중단통보서작성', '없어진파일복구']) {
+      speak(root, `[CHC] ${title}\n재고 확인`);
+      expect(root.querySelectorAll('.today-draft li:not(.today-signed)').length, title).toBe(2);
+    }
+    speak(root, '오늘 두 가지 진행합니다\n재고 확인');
+    expect(root.querySelectorAll('.today-draft li')).toHaveLength(1);
   });
 
   test('인수인계 기록을 못 읽으면 비어 있다고 하지 않는다', async () => {

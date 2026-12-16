@@ -13,6 +13,7 @@ const TEXT = {
   readFailed: '일을 불러오지 못했습니다. 다시 시도해 주세요.',
   saveFailed: '저장하지 못했습니다. 입력한 내용은 그대로 있습니다.',
   session: '로그인이 끝났습니다. 다시 로그인해 주세요.',
+  stale: '새 화면이 나왔습니다. 적은 글을 복사해 두고 새로고침한 뒤 다시 넣어 주세요.',
 };
 const DETAIL_FIELDS = [
   'task', 'destination', 'due_date', 'impact_area', 'waiting_for', 'waiting_task_id', 'blocked_reason',
@@ -45,6 +46,20 @@ export function whenLabel(value) {
     timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(new Date(value)).map(({ type, value: part }) => [type, part]));
   return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+// 배포 전에 열어 둔 옛 화면은 새 글을 잘못 나눌 수 있다. 저장 직전에 지금 나와 있는 화면과 같은지 본다.
+// 확인 자체가 안 되면 저장을 막지 않는다.
+export async function isStale(build = globalThis.ONEBOARD_CONFIG?.build, read = globalThis.fetch) {
+  if (!build) return false;
+  try {
+    const response = await read('config.js', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    const text = response.ok ? await response.text() : '';
+    const latest = /"build":\s*"([^"]+)"/.exec(text)?.[1];
+    return Boolean(latest) && latest !== build;
+  } catch {
+    return false;
+  }
 }
 
 export function dayLabel(value) {
@@ -145,6 +160,13 @@ export function installToday({
   async function call(path, request) {
     const failed = request ? TEXT.saveFailed : TEXT.readFailed;
     let response;
+    if (request) {
+      const account = user;
+      const stale = await isStale();
+      // 확인을 기다리는 사이 다른 사람이 로그인했으면 앞 사람의 글을 보내지 않는다.
+      if (user !== account) throw new Error(failed);
+      if (stale) throw new Error(TEXT.stale);
+    }
     try {
       response = await fetcher(path, request);
     } catch (error) {

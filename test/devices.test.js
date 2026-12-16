@@ -16,6 +16,7 @@ test('no heartbeat until registration, account isolation, stop on logout',async(
   await vi.advanceTimersByTimeAsync(1);
   expect(root.textContent).toContain('접속 기록 없음');
   expect(root.textContent).toContain('최근 AI 서명 없음');
+  expect(root.querySelector('details').textContent).toContain('O 사무실');
   const sel=root.querySelector('select');
   sel.value='H';
   sel.dispatchEvent(new Event('change'));
