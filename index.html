@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script id="google-identity-script" src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="style.css?v=20261103-3">
+  <link rel="stylesheet" href="style.css?v=20261215-1">
 </head>
 <body>
 <section class="login-screen" id="login-screen" aria-labelledby="login-title">
@@ -63,16 +63,30 @@
     </header>
 
     <nav class="section-nav" aria-label="운영 보드 섹션">
-      <button class="section-btn active" data-section="sales" data-roles="owner,ops,marketing,member" type="button">📊 매출</button>
+      <button class="section-btn active" data-section="today" data-roles="owner,ops,marketing,member" type="button">📌 오늘</button>
+      <button class="section-btn" data-section="sales" data-roles="owner,ops,marketing,member" type="button">📊 매출</button>
       <button class="section-btn" data-section="team" data-roles="owner,ops,marketing,member" type="button">👥 팀 업무</button>
       <button class="section-btn" data-section="minutes" data-roles="owner,ops" type="button">📋 회의록</button>
       <button class="section-btn" data-section="kpi" data-roles="owner,ops,marketing,member" type="button">🏆 팀 KPI</button>
       <button class="section-btn" data-section="manual" data-roles="owner,ops,marketing,member" type="button">📘 운영매뉴얼</button>
+      <button class="section-btn" data-section="jandi" data-roles="owner" type="button">🗂️ 잔디 기록</button>
       <button class="section-btn" data-section="settings" data-roles="owner" type="button">⚙️ 설정</button>
     </nav>
 
     <main class="main">
-      <div id="section-sales" class="section-content">
+      <div id="section-today" class="section-content">
+        <section id="todayBoard" class="today" aria-labelledby="todayHeading">
+          <header class="today-head">
+            <h2 id="todayHeading">오늘</h2><p data-today-date></p>
+            <p class="today-status" role="status" aria-live="polite"></p>
+            <button type="button" class="btn-primary" data-today-add aria-expanded="false" hidden>일 맡기기</button>
+            <button type="button" class="btn-secondary" data-today-refresh>새로고침</button>
+          </header>
+          <div data-today-body></div>
+        </section>
+      </div>
+
+      <div id="section-sales" class="section-content" style="display:none">
         <section id="salesStrategy" class="sales-strategy" hidden data-roles="owner,ops,marketing" aria-labelledby="salesStrategyHeading">
           <header class="strategy-heading"><div><h2 id="salesStrategyHeading">매출·광고 전략</h2><p>잘 팔리는 채널부터, 다음 행동까지.</p></div><button type="button" data-strategy-refresh class="btn-primary">새로고침</button></header>
           <div class="strategy-toolbar" role="group" aria-label="전략 조회 기간">
@@ -346,6 +360,26 @@
         </div>
       </div>
 
+      <div id="section-jandi" class="section-content" style="display:none" data-roles="owner">
+        <section class="jandi-archive" aria-labelledby="jandiArchiveHeading">
+          <div class="workspace-toolbar"><div><h2 id="jandiArchiveHeading">잔디 기록</h2><p>업무 토픽의 지난 글과 첨부 위치를 찾습니다. 대표 PC가 저장한 사본이며 1:1 대화는 없습니다. 대표만 봅니다.</p></div></div>
+          <form class="jandi-search" role="search" aria-label="잔디 기록 찾기">
+            <label>찾을 말<input name="q" type="search" maxlength="100" autocomplete="off" placeholder="예: 발주서, 출고, 상세페이지"></label>
+            <label>토픽<select name="roomId"><option value="">모든 토픽</option></select></label>
+            <label>쓴 사람<input name="writer" maxlength="50" autocomplete="off"></label>
+            <label>업무 번호<input name="taskNo" maxlength="20" autocomplete="off" placeholder="#SJ-038 또는 Q-20261215-016"></label>
+            <label>시작일<input name="from" type="date"></label>
+            <label>종료일<input name="to" type="date"></label>
+            <div class="jandi-search-actions"><button class="btn-primary" id="jandiSearch" type="submit">찾기</button><button class="btn-secondary" id="jandiReset" type="reset">조건 지우기</button></div>
+          </form>
+          <p class="workspace-status" data-jandi-status role="status" aria-live="polite"></p>
+          <div class="jandi-layout">
+            <div><ol class="jandi-results" data-jandi-results aria-label="찾은 글"></ol><button class="btn-secondary jandi-more" id="jandiMore" data-jandi-more type="button" hidden>더 보기</button></div>
+            <div class="jandi-detail" data-jandi-detail tabindex="-1" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+
       <div id="section-settings" class="section-content" style="display:none" data-roles="owner">
         <section class="team-member-settings" aria-labelledby="teamMemberHeading">
           <div class="workspace-toolbar"><div><h2 id="teamMemberHeading">팀원 관리</h2><p>로그인 계정 없이 업무 담당자를 관리합니다. 입사 예정자도 업무를 배정할 수 있습니다.</p></div><button type="button" class="refresh-btn" id="reloadMembers">목록 새로고침</button></div>
@@ -390,6 +424,6 @@
   </div>
 </div>
 <script type="module" src="modules/main.js"></script>
-  <script src="app.js?v=20261103-3"></script>
+  <script src="app.js?v=20261215-1"></script>
 </body>
 </html>

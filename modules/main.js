@@ -5,6 +5,8 @@ import * as collaboration from './collaboration.js';
 import * as workspace from './workspace.js';
 import { installDailySales } from './daily-sales.js';
 import { installSalesStrategy } from './sales-strategy.js';
+import { installToday } from './today.js';
+import { installJandiArchive } from './jandi-archive.js';
 
 globalThis.ONEBOARD_COLLABORATION = Object.freeze({ ...collaboration });
 globalThis.ONEBOARD_WORKSPACE = Object.freeze({ ...workspace });
@@ -75,6 +77,8 @@ export function renderPlatformDetail(target, rows = []) {
 export function bootOneBoard() {
   const dailySales = installDailySales({ fetcher: apiFetch });
   const salesStrategy = installSalesStrategy({ fetcher: apiFetch });
+  const today = installToday({ fetcher: apiFetch });
+  const jandiArchive = installJandiArchive({ fetcher: apiFetch });
   const gate = createAuthenticatedSessionGate();
   globalThis.ONEBOARD_SESSION_READY = gate.ready;
   globalThis.ONEBOARD_API = Object.freeze({ fetch: apiFetch });
@@ -85,6 +89,8 @@ export function bootOneBoard() {
     renderAuthShell(user);
     dailySales.setUser(user);
     salesStrategy.setUser(user);
+    today.setUser(user);
+    jandiArchive.setUser(user);
     gate.publish(user);
     announceAuthTransition(user, reason);
     globalThis.dispatchEvent?.(new CustomEvent('oneboard:auth-changed', { detail: { user } }));
@@ -120,6 +126,8 @@ export function bootOneBoard() {
     renderAuthShell(user);
     dailySales.setUser(user);
     salesStrategy.setUser(user);
+    today.setUser(user);
+    jandiArchive.setUser(user);
     gate.publish(user);
   }).catch(() => {
     renderAuthShell(null);

@@ -1,10 +1,12 @@
 const CANONICAL_ROLES = new Set(['owner', 'ops', 'marketing', 'member', 'system']);
 const SECTION_ROLES = Object.freeze({
+  today: new Set(['owner', 'ops', 'marketing', 'member']),
   sales: new Set(['owner', 'ops', 'marketing', 'member']),
   team: new Set(['owner', 'ops', 'marketing', 'member']),
   minutes: new Set(['owner', 'ops']),
   kpi: new Set(['owner', 'ops', 'marketing', 'member']),
   manual: new Set(['owner', 'ops', 'marketing', 'member']),
+  jandi: new Set(['owner']),
   settings: new Set(['owner']),
 });
 const PROGRESS_FIELDS = new Set(['status', 'memo', 'comment']);

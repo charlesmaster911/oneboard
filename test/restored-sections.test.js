@@ -17,13 +17,13 @@ describe('restored workspace sections', () => {
     expect(denied.action).not.toContain('토큰');
   });
   test.each([
-    ['owner', ['sales', 'team', 'minutes', 'kpi', 'manual', 'settings']],
-    ['ops', ['sales', 'team', 'minutes', 'kpi', 'manual']],
-    ['marketing', ['sales', 'team', 'kpi', 'manual']],
-    ['member', ['sales', 'team', 'kpi', 'manual']],
+    ['owner', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']],
+    ['ops', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual']],
+    ['marketing', ['today', 'sales', 'team', 'kpi', 'manual']],
+    ['member', ['today', 'sales', 'team', 'kpi', 'manual']],
     ['system', []],
   ])('%s receives only the approved restored navigation', (role, expected) => {
-    document.body.innerHTML = ['sales', 'team', 'minutes', 'kpi', 'manual', 'settings']
+    document.body.innerHTML = ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']
       .map((section) => `<button data-section="${section}"></button>`)
       .join('');
 
@@ -82,12 +82,13 @@ describe('restored workspace sections', () => {
   });
 });
 
-test('the authenticated shell contains the six restored working areas', async () => {
+test('the authenticated shell opens on today and keeps the six restored working areas', async () => {
   const source = await readFile(`${process.cwd()}/index.html`, 'utf8');
   const page = new DOMParser().parseFromString(source, 'text/html');
 
   expect([...page.querySelectorAll('.section-btn')].map((button) => button.dataset.section))
-    .toEqual(['sales', 'team', 'minutes', 'kpi', 'manual', 'settings']);
+    .toEqual(['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'jandi', 'settings']);
+  expect(page.querySelector('.section-btn.active').dataset.section).toBe('today');
   expect(page.querySelector('#section-kpi #teamKpiTable')).not.toBeNull();
   expect(page.querySelector('#section-manual #manualSearch')).not.toBeNull();
   expect(page.querySelector('#section-manual #manualViewer')).not.toBeNull();

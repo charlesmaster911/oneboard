@@ -1369,8 +1369,10 @@ async function saveTaskFromModal() {
     }
     renderTaskList(teamTasks);
     closeTaskModal();
-  } catch {
-    setText('taskMutationStatus', '업무를 저장하지 못했습니다. 권한과 입력값을 확인해 주세요.');
+  } catch (error) {
+    setText('taskMutationStatus', /^FLOW_/.test(error?.code || '')
+      ? `${error.userMessage} 「오늘」 화면의 자세히에서 적을 수 있습니다.`
+      : '업무를 저장하지 못했습니다. 권한과 입력값을 확인해 주세요.');
   }
 }
 
@@ -2249,6 +2251,8 @@ async function waitForAuthenticatedSession() {
   }
   return window.ONEBOARD_SESSION_READY;
 }
+
+window.addEventListener('oneboard:team-changed', () => clearTeamReadCache());
 
 window.addEventListener('oneboard:auth-changed', ({ detail } = {}) => {
   if (detail?.user && detail.user.role !== 'system' && legacyDomReady) void startAuthenticatedLifecycle();

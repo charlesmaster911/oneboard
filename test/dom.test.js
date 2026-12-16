@@ -96,13 +96,13 @@ describe('authenticated shell visibility', () => {
   });
 
   test.each([
-    ['owner', ['sales', 'team', 'minutes', 'kpi', 'manual', 'settings']],
-    ['ops', ['sales', 'team', 'minutes', 'kpi', 'manual']],
-    ['marketing', ['sales', 'team', 'kpi', 'manual']],
-    ['member', ['sales', 'team', 'kpi', 'manual']],
+    ['owner', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']],
+    ['ops', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual']],
+    ['marketing', ['today', 'sales', 'team', 'kpi', 'manual']],
+    ['member', ['today', 'sales', 'team', 'kpi', 'manual']],
     ['system', []],
   ])('%s sees only canonical interactive sections', (role, visibleSections) => {
-    document.body.innerHTML = ['sales', 'team', 'minutes', 'kpi', 'manual', 'settings']
+    document.body.innerHTML = ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']
       .map((section) => `<button data-section="${section}"></button>`)
       .join('');
 
@@ -164,7 +164,7 @@ test('the page keeps every board section behind Google login and removes the pas
   expect(page.querySelector('#app-shell #current-role')).not.toBeNull();
   expect(page.querySelector('#app-shell #logout-button')).not.toBeNull();
   expect(page.querySelector('#auth-announcer[aria-live]')).not.toBeNull();
-  expect(page.querySelectorAll('#app-shell .section-content').length).toBe(6);
+  expect(page.querySelectorAll('#app-shell .section-content').length).toBe(8);
   expect(page.querySelector('#settingsPassword')).toBeNull();
   expect(page.querySelector('#settingsUnlock')).toBeNull();
   expect(page.querySelector('#settingsLockBtn')).toBeNull();
@@ -190,10 +190,10 @@ test('the retained page exposes only wired buttons and explicit non-loading stat
     'intCalPrev', 'intCalNext', 'intCalToday',
     'weeklyPrev', 'weeklyNext', 'weeklyImportSheetBtn',
     'addMinutesBtn', 'closeMinutesModal', 'cancelMinutes', 'saveMinutes', 'deleteMinutes',
-    'refreshKpiBtn', 'refreshManualBtn', 'refreshSettingsBtn', 'runAllSyncBtn', 'backfillSyncBtn', 'salesDateApply',
+    'refreshKpiBtn', 'refreshManualBtn', 'jandiSearch', 'jandiReset', 'jandiMore', 'refreshSettingsBtn', 'runAllSyncBtn', 'backfillSyncBtn', 'salesDateApply',
   ]);
   const unaccounted = [...page.querySelectorAll('button')].filter((button) => (
-    !button.dataset.section && !button.dataset.salesPreset && !button.dataset.manualEntry && !button.dataset.strategyPeriod && !button.hasAttribute('data-strategy-refresh') && !allowedButtonIds.has(button.id)
+    !button.dataset.section && !button.dataset.salesPreset && !button.dataset.manualEntry && !button.dataset.strategyPeriod && !button.hasAttribute('data-strategy-refresh') && !button.hasAttribute('data-today-add') && !button.hasAttribute('data-today-refresh') && !allowedButtonIds.has(button.id)
   ));
 
   expect(unaccounted.map((button) => button.outerHTML)).toEqual([]);
