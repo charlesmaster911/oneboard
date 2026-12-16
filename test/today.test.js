@@ -178,6 +178,18 @@ describe('오늘 화면', () => {
     expect(sent(write).items).toEqual([{ op: 'create', task: '부산 견적서', assignee: '김철수', done: true, note: '철수는 부산 견적서 보냈어' }]);
   });
 
+  test('말로 끝낸 일도 남의 일까지 한 번에 되돌린다', async () => {
+    const write = vi.fn(async () => reply({ ok: true, released: 0 }));
+    const flow = [{ seat: '나', kind: 'person', tasks: [{ id: '7', title: '창고 계약', stage: 'working', ready: true, destination: '메일' }] }];
+    const { root, press } = await mount(payload({ ...manager, top: [task('1', { task: '제안서', stage: 'received' })] }), { write, role: 'owner', flow });
+    speak(root, '제안서 끝났어. 창고 계약 끝났어');
+    await press('이대로 넣기 (2건)');
+    await press('방금 끝낸 일 되돌리기: 제안서, 창고 계약');
+    expect(JSON.parse(write.mock.calls[1][1].body).items).toMatchObject([
+      { op: 'undo', id: '1', stage: 'received' }, { op: 'undo', id: '7', assignee: '나', stage: 'working', ready: true, destination: '메일' },
+    ]);
+  });
+
   test('남의 기다림이 풀렸으면 되돌리기를 내놓지 않는다', async () => {
     const { root, press } = await mount(payload({ top: [task('1')] }), { write: async () => reply({ ok: true, released: 1 }) });
     await press('끝났어요');

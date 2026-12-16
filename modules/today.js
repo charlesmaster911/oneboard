@@ -228,17 +228,19 @@ export function installToday({
   const shown = ({ task, assignee }) => ({ task, assignee });
   const sendSaid = (items) => send('/team/today/say', 'POST', { date: data.date, items });
 
-  function undo(task) {
-    void save(() => sendSaid([{
+  const titles = (tasks) => tasks.map(({ task }) => task).join(', ');
+
+  function undo(tasks) {
+    void save(() => sendSaid(tasks.map((task) => ({
       op: 'undo', id: task.id, ...shown(task), stage: task.stage, ready: task.ready, destination: task.destination,
-    }]), { done: `되돌렸습니다: ${task.task}` });
+    }))), { done: `되돌렸습니다: ${titles(tasks)}` });
   }
 
   function finish(task) {
     // 끝내면 기다리던 쪽의 연결도 풀린다. 그 연결은 되돌려도 살아나지 않아 먼저 묻는다.
     if (task.blocks_others && !globalThis.confirm(`다른 사람이 기다리는 일입니다. 「${task.task}」을 끝냈다고 할까요?`)) return;
     void save(() => sendSaid([{ op: 'done', id: task.id, ...shown(task) }]), {
-      done: `끝냈습니다: ${task.task}`, settle: (result) => { view.undo = result?.released ? null : task; },
+      done: `끝냈습니다: ${task.task}`, settle: (result) => { view.undo = result?.released ? null : [task]; },
     });
   }
 
@@ -271,7 +273,7 @@ export function installToday({
   function knownTasks() {
     const own = data.seat === data.my_seat || data.can_manage ? allTasks() : [];
     const others = rows.flatMap(({ seat, tasks = [] }) => tasks.filter(({ id }) => id)
-      .map(({ id, title, blocks_others }) => ({ id, task: title, assignee: seat, blocks_others })));
+      .map(({ title, ...task }) => ({ ...task, task: title, assignee: seat })));
     return [...new Map([...others, ...own].map((task) => [task.id, task])).values()];
   }
 
@@ -360,12 +362,15 @@ export function installToday({
       ? { op: 'create', task: item.title, assignee: item.owner, done: true, note: item.note }
       : item));
     const counted = items.length;
+    const before = new Map(knownTasks().map((task) => [task.id, task]));
+    const finished = items.filter(({ op }) => op === 'done').map(({ id, task, assignee }) => ({ ...before.get(id), task, assignee }))
+      .filter(({ stage }) => stage);
     sayText.readOnly = true;
     void save(() => sendSaid(items.map(({ op, id, task, assignee, date, due_date, done, note }) => (op === 'create'
       ? { op, task: task.trim(), date, due_date, done, note, ...(data.can_manage ? { assignee } : {}) }
       : { op, id, date, note, task, assignee }))), {
       done: `${counted}건을 넣었습니다.`,
-      settle: clearDraft,
+      settle: (result) => { clearDraft(); view.undo = finished.length && !result?.released ? finished : null; },
       onError: (error) => setText(sayError, error.message),
     }).finally(() => { sayText.readOnly = false; });
   }
@@ -558,7 +563,7 @@ export function installToday({
       el('div', { className: 'today-section-head' },
         el('h3', { text: viewing ? `${view.seat}의 오늘 세 가지` : '내 오늘 세 가지', attributes: { id: 'todayMineHeading' } }),
         viewing ? button('내 목록으로', 'today-text-button', () => void showSeat(null)) : null),
-      view.undo ? button(`방금 끝낸 일 되돌리기: ${view.undo.task}`, 'today-text-button today-undo', () => undo(view.undo)) : null,
+      view.undo ? button(`방금 끝낸 일 되돌리기: ${titles(view.undo)}`, 'today-text-button today-undo', () => undo(view.undo)) : null,
       onMe.length ? el('div', { className: 'today-on-me' },
         el('strong', { text: `${viewing ? `${view.seat}의` : '내'} 답을 기다리는 일 ${onMe.length}건` }),
         el('ul', {}, onMe.map(({ seat, title }) => el('li', { text: `${seat} · ${title}` })))) : null,
