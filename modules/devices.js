@@ -24,8 +24,8 @@ export function deviceRows(data) {
   for (const d of data.devices) {
     const key = COMPANY.includes(d.device) ? d.device : d.owner === '?' ? d.name + ':' + d.device : d.owner + d.device;
     const entry = row(key, d.name, d.device);
-    if (!entry.seen || entry.seen < d.seen) Object.assign(entry, { seen:d.seen, name:d.name });
-    entry.mine ||= d.mine;
+    // 지우기는 본인 기록만 되므로, 화면에 보이는 그 접속이 본인 것일 때만 mine이다.
+    if (!entry.seen || entry.seen < d.seen) Object.assign(entry, { seen:d.seen, name:d.name, mine:d.mine });
   }
   for (const log of data.signed) {
     const [owner,device] = log.code;

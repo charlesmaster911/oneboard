@@ -77,4 +77,8 @@ test('회사 기기는 누구 계정으로 열어도 한 칸이고, 쓰기 전�
     signed:[{code:'T1X',events:2,last_at:data.now},{code:'C3C',events:1,last_at:data.now}]});
   const company=rows.filter(({device})=>'123'.includes(device)).map(({device,name,seen:at,logs,pending})=>[device,at&&name,logs.map(({code})=>code),Boolean(pending)]);
   expect(company.sort()).toEqual([['1','직원',['T1X'],false],['2',null,[],true],['3',null,['C3C'],false]]);
+  // 다른 사람의 접속이 보일 때는 지우기가 나오지 않는다. 보이지 않는 내 옛 기록이 지워지는 일을 막는다.
+  const mine={...seen('찰스','C','1','2026-12-17T00:01:00Z'),mine:true}, other=seen('직원','S','1','2026-12-17T00:03:00Z');
+  for (const devices of [[mine,other],[other,mine]]) expect(deviceRows({...data,signed:[],devices})[0]).toMatchObject({name:'직원',mine:false});
+  expect(deviceRows({...data,signed:[],devices:[{...mine,seen:'2026-12-17T00:05:00Z'},other]})[0]).toMatchObject({name:'찰스',mine:true});
 });
