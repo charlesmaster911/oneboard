@@ -275,6 +275,43 @@ describe('말로 적은 글 읽기', () => {
     expect(member('오늘 사진 고르기')[0]).toMatchObject({ op: 'create', assignee: '이민지' });
   });
 
+  test('「누구에게 …」로 시작한 대표의 말은 맡겨 줘가 없어도 그 사람 일로 읽는다', () => {
+    for (const [text, assignee, task] of [
+      ['김철수팀장에게 바닥과 벽 견적 언제 되는지 확인', '김철수', '바닥과 벽 견적 언제 되는지 확인'],
+      ['영희 과장님께 배너 수정', '박영희', '배너 수정'],
+      ['철수한테 고객 문의 답변 확인', '김철수', '고객 문의 답변 확인'],
+      ['철수에게 견적서 작성해서 보내라고 해 줘', '김철수', '견적서 작성해서 보내기'],
+    ]) expect(boss(text), text).toMatchObject([{ op: 'create', assignee, task, hint: `${assignee}에게 맡깁니다` }]);
+    expect(boss('내일 철수에게 창고 사진 정리')[0]).toMatchObject({ assignee: '김철수', task: '창고 사진 정리', date: '2026-12-17' });
+    expect(boss('철수에게 금요일까지 창고 사진 정리')[0]).toMatchObject({ assignee: '김철수', due_date: '2026-12-18' });
+    expect(boss('철수에게 사진 정리하고 선반 청소').map(({ assignee }) => assignee)).toEqual(['김철수', '김철수']);
+    expect(boss('철수에게 사진 정리하고 영희에게 선반 청소').map(({ assignee }) => assignee)).toEqual(['김철수', '박영희']);
+  });
+
+  test('누구에게 전화하거나 보내는 일은 말한 사람의 일로 두고, 맡기는 법을 알려 준다', () => {
+    for (const text of ['철수한테 전화하기', '철수에게 전화해서 견적 확인', '김철수 팀장에게 샘플 보내기', '영희에게 메일로 사진 보내기',
+      '철수에게 줄 선물 준비', '영희에게 일정 물어보기', '철수에게 자료 전달', '영희에게 필요한 의자 구매']) {
+      const [item, ...more] = boss(text);
+      expect(more, text).toEqual([]);
+      expect(item, text).toMatchObject({ op: 'create', assignee: '홍길동' });
+      expect(item.hint, text).toContain('맡겨 줘');
+    }
+    expect(boss('철수에게 사진 정리하고 영희한테 전화하기').map(({ assignee }) => assignee)).toEqual(['김철수', '홍길동']);
+    expect(boss('영희는 배너 수정하고 철수한테 전화하기').map(({ assignee }) => assignee)).toEqual(['박영희', '박영희']);
+    // 짐작한 사람은 새로 적는 일에만 쓴다. 이어서 「내가」라고 하거나 있던 일을 바꾸는 말은 그 사람 일을 건드리지 않는다.
+    const both = [{ id: 'a', task: '재고 확인', assignee: '홍길동' }, { id: 'b', task: '재고 확인', assignee: '김철수' }];
+    for (const rest of ['재고 확인 내일로 미뤄 줘', '재고 확인은 자재가 없어서 막혔어', '재고 확인은 영희 답 기다리고 있어', '재고 확인 끝났어']) {
+      expect(boss(`철수에게 사진 정리하고 내가 ${rest}`, both)[1].id, rest).toBe('a');
+      expect(boss(`철수에게 사진 정리하고 ${rest}`, both)[1].id, rest).toBeNull();
+    }
+    expect(boss('철수에게 사진 정리하고 내가 창고 청소').map(({ assignee }) => assignee)).toEqual(['김철수', '홍길동']);
+    expect(boss('철수에게 사진 정리하고 영희는 제품 촬영하고 민지한테 전화하기').map(({ assignee }) => assignee)).toEqual(['김철수', '박영희', '박영희']);
+    expect(boss('홍길동에게 온 우편 확인')[0]).toMatchObject({ assignee: '홍길동', task: '홍길동에게 온 우편 확인' });
+    // 팀원의 말은 전과 같이 본인 일이다.
+    expect(member('철수에게 창고 사진 확인')[0]).toMatchObject({ op: 'create', assignee: '이민지', task: '철수에게 창고 사진 확인' });
+    expect(member('철수에게 창고 사진 확인')[0].hint).toBeUndefined();
+  });
+
   test('며칠 미루자는 말은 오늘부터 세고, 기다리고 있다는 말은 나누지 않는다', () => {
     for (const [text, date] of [['이틀만 미뤄 줘', '2026-12-18'], ['3일 더 미뤄 줘', '2026-12-19'], ['일주일 미뤄 줘', '2026-12-23'], ['2주 연기해 줘', '2026-12-30'], ['1월 3일로 미뤄 줘', '2027-01-03'], ['1월  3일 미뤄 줘', '2027-01-03']]) {
       expect(boss(`상세페이지 ${text}`), text).toMatchObject([{ op: 'move', id: '3', date }]);

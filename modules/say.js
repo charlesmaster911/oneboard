@@ -56,6 +56,12 @@ const PAST = new RegExp(`[했났냈렸쳤왔갔됐혔웠았었겼]${END}`);
 // 「오늘 세 가지 진행합니다」처럼 목록을 여는 말, 「오늘은 딱히 없어」처럼 할 일이 없다는 말
 const OPENING = /^(?:오늘(?:은)?\s*)?(?:다음|아래)?\s*(?:할\s*(?:일|것|거)\s*)?(?:(?:두|세|네|다섯|몇|\d+)\s?가지)?(?:은|는|를|을)?\s*(?:다음과\s같\S*|(?:진행|처리)\s?(?:합니다|합시다|해요?|할게요?|할께요?|할래요?|할까요?|하자|한다|하면\s?(?:됨|돼요?|됩니다)|할\s?(?:거|것|예정)(?:예요|야|입니다|임)?|하겠습니다|하려고요?|하기|할|함|(?:중|예정)(?:입니다|이에요|임)?)?|(?:이야|예요|입니다)|(?:딱히|별로|특별히)?\s*없(?:어요?|습니다|음|네요?|다|을\s?것\s?같아요?)?)?[^0-9A-Za-z가-힣]*$/;
 const ASK_OTHER = /\s*(?:좀\s*)?(?:맡겨|시켜|부탁(?:해|하)?|하라고\s*(?:해|전해)|해\s?달라고\s*(?:해|전해)?)(?:\s*(?:줘|주세요|요|드려|놔))*\s*$/;
+// 「길동에게 전화하기」「길동에게 샘플 보내기」「길동에게 줄 선물 준비」는 말한 사람이 할 일이다.
+const CONTACT = '전화|연락|통화|문자|카톡|톡|메일|이메일|잔디|쪽지';
+const GIVING = '보내기|주기|드리기|넘기기|알리기|알려\\s?주기|말하기|얘기하기|이야기하기|물어보기|묻기|받기|맡기기|가기|발송|전달|답장|회신|답변|공유|안내|통보|보고|설명|인계|인수인계|이관|이체|입금|송금|지급|배송|제안|요청|부탁|문의|질문|교육|면담|상담|미팅|회의|인사|사과';
+const FOR_THEM = '줄|드릴|보낼|전할|넘길|맡길|받을|받은|물어볼|알려줄|필요한|맞는|어울리는|온|있는|없는';
+const OWN_ERRAND = new RegExp(`^(?:(?:${CONTACT})(?:을|를|로|으로|도)?(?=\\s|$)|(?:${CONTACT})(?:해|하|드)|(?:${FOR_THEM})\\s)|(?:^|\\s)(?:${CONTACT}|${GIVING})$`);
+const TOLD = /[가-힣]라고\s*(?:좀\s*)?(?:해|전해|말해)(?:\s?(?:줘|주세요))?\s*$/;
 
 // 「거래처에 보냈어」의 거래처처럼, 어디로 갔는지를 말하는 낱말은 일 이름이 아니다.
 const PLACE = /(?:^|\s)\S+(?:에게|한테|께|에)(?=\s|$)/g;
@@ -292,6 +298,11 @@ function nameFinder(names) {
       const rest = `${text.slice(0, found.index)} ${text.slice(found.index + found[0].length)}`.replace(ASK_OTHER, '').trim();
       return { name: full(found[2]), rest };
     },
+    // 「길동에게 …」로 시작하는 말. 맡기는 말인지는 부르는 쪽이 정한다.
+    toward(text) {
+      const found = new RegExp(`^(${any})${title}\\s*(?:한테|에게|께)\\s+`).exec(text);
+      return found ? { name: full(found[1]), rest: text.slice(found[0].length) } : null;
+    },
     word: (word) => full(new RegExp(`^(${any})(?:이|씨|님)?$`).exec(word)?.[1]),
   };
 }
@@ -310,14 +321,16 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     let rest = trimFiller(said);
     const asked = who.asked(rest);
     const topic = asked || who.topic(rest);
-    if (topic) { rest = topic.rest; group.name = topic.name; }
+    if (topic) { rest = topic.rest; group.name = topic.name; delete group.guess; }
+    const told = TOLD.test(rest);
     // 「금요일까지 보내라고 해 줘」→「금요일까지 보내기」
     rest = rest.replace(/([가-힣])라고\s*(?:좀\s*)?(?:해|전해|말해)(?:\s?(?:줘|주세요))?\s*$/, '$1기');
-    const assignee = topic?.name || group.name || me;
+    let assignee = topic?.name || group.name || me;
     const others = assignee !== me;
     if (others && !manager) return { op: 'none', said, message: '다른 사람의 일은 대표만 맡길 수 있습니다' };
 
     const mine = /^(?:내가|제가|나는|저는)\s/.test(said);
+    if (mine) delete group.guess;
     const pool = topic || group.name || mine ? tasks.filter((task) => task.assignee === assignee) : tasks;
     const pick = (op, subject) => {
       const found = findTask(subject, pool);
@@ -398,7 +411,21 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     const own = readDate(rest, today);
     if (own.date) front = own.first ? own : null;
     const when = own.date || !front ? own : { ...front, rest: own.rest };
-    const task = toTitle(when.rest);
+    let task = toTitle(when.rest);
+    // 「길동에게 견적 확인」은 길동에게 맡기는 말이다. 끝에 「맡겨 줘」가 없어도 대표의 말이면 그렇게 읽고, 넣기 전에 누구 일인지 보여 준다.
+    // 짐작한 사람(guess)은 새로 적는 일에만 쓴다. 있던 일을 미루거나 끝낼 때 남의 일을 고르면 안 된다.
+    let hint = '';
+    if (manager && !group.name) {
+      const to = who.toward(when.rest);
+      const theirs = to && toTitle(to.rest);
+      const handed = theirs && to.name !== me && (told || !OWN_ERRAND.test(theirs));
+      if (to) delete group.guess;
+      if (handed) { group.guess = to.name; task = theirs; }
+      if (group.guess) {
+        assignee = group.guess;
+        hint = `${assignee}에게 맡깁니다`;
+      } else if (to && to.name !== me) hint = `내 할 일로 넣습니다. ${to.name}에게 맡기려면 끝에 「맡겨 줘」를 붙여 주세요`;
+    }
     // 「내일 회의」는 일이지만 「내일 마무리할게」는 무엇을 마무리하는지 모른다.
     const vague = own.date ? /^(?:마무리|확인|정리|체크|점검|수정|검토|준비|공유|전달|업데이트)$/ : new RegExp(`^(?:${ACTION})$`);
     if (!task || vague.test(task)) return { op: 'none', said, message: '무엇을 하는지 함께 적어 주세요' };
@@ -407,7 +434,7 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
     const same = !later && tasks.find((item) => item.assignee === assignee && !(due && item.due_date && due !== item.due_date) && sameTitle(item.task, task));
     if (same) return { op: 'none', said, task, message: '이미 목록에 있는 일입니다' };
     return {
-      op: 'create', said, task, assignee,
+      op: 'create', said, task, assignee, ...(hint ? { hint } : {}),
       ...(later ? { date: when.date } : {}),
       ...(when.until ? { due_date: when.date } : {}),
     };

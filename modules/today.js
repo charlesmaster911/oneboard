@@ -350,7 +350,7 @@ export function installToday({
       ].filter(Boolean).join(' · ');
     }
     return [
-      data.can_manage ? item.assignee : null,
+      item.hint || (data.can_manage ? item.assignee : null),
       item.done ? '목록에 없던 일이라 끝낸 일로 남깁니다' : null,
       item.date ? `${dayLabel(item.date)}부터` : null,
       item.due_date ? dueLabel(item.due_date, data.date) : null,
