@@ -4,13 +4,15 @@ const fmt = new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', month:'num
   day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
 const stamp = value => fmt.format(new Date(value));
 const text = (tag, value) => el(tag, { text:value });
-const choices = { H:'홈', O:'사무실', M:'맥북', S:'홈서버', P:'찰스 폰', 1:'회사폰 1', 2:'회사폰 2' };
+const choices = { H:'홈', O:'사무실', M:'맥북', S:'홈서버', P:'찰스 폰', 1:'회사폰 1', 2:'회사폰 2', 3:'회사 여분 컴퓨터' };
+// 사람마다 나누지 않고 회사 기기로 한 칸씩 보여 준다. 누구 계정으로 열어도 같은 칸이다.
+const COMPANY = ['1','2','3'];
 
 // 이 브라우저에서 고를 수 있는 기기만 보여 준다. 윈도 PC에서 맥북이나 폰을 고르지 못한다.
 export function choicesFor(userAgent = navigator.userAgent) {
   if (/iPhone|iPad|Android/.test(userAgent)) return ['P','1','2'];
-  if (/Windows/.test(userAgent)) return ['H','O','S'];
-  return ['M','H','O','S'];
+  if (/Windows/.test(userAgent)) return ['H','O','3','S'];
+  return ['M','H','O','3','S'];
 }
 
 export function deviceRows(data) {
@@ -20,21 +22,22 @@ export function deviceRows(data) {
     return map.get(id);
   }
   for (const d of data.devices) {
-    const key = d.owner === '?' ? d.name + ':' + d.device : d.owner + d.device;
+    const key = COMPANY.includes(d.device) ? d.device : d.owner === '?' ? d.name + ':' + d.device : d.owner + d.device;
     const entry = row(key, d.name, d.device);
-    if (!entry.seen || entry.seen < d.seen) entry.seen = d.seen;
+    if (!entry.seen || entry.seen < d.seen) Object.assign(entry, { seen:d.seen, name:d.name });
     entry.mine ||= d.mine;
   }
   for (const log of data.signed) {
     const [owner,device] = log.code;
-    row(log.code.slice(0,2), data.owners[owner], device).logs.push(log);
+    row(COMPANY.includes(device) ? device : log.code.slice(0,2), data.owners[owner], device).logs.push(log);
   }
   if (data.all) {
-    for (const pair of ['CH','CO','CM','JO','NO','SO','CP','T1','T2']) {
-      if (!map.has(pair) && !( ['1','2','P'].includes(pair[1]) && [...map.values()].some(r=>r.device===pair[1]))) {
+    for (const pair of ['CH','CO','CM','JO','NO','SO','CP']) {
+      if (!map.has(pair) && !(pair[1] === 'P' && [...map.values()].some(r=>r.device==='P'))) {
         row(pair, data.owners[pair[0]], pair[1]).pending = true;
       }
     }
+    for (const device of COMPANY) if (!map.has(device)) row(device, '', device).pending = true;
   }
   return [...map.values()];
 }
@@ -99,10 +102,11 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       for (const r of rows) {
         const card = el('article');
         const recent = r.seen && now - Date.parse(r.seen) <= 300000;
-        const title = text('strong',r.name + ' · ' + data.labels[r.device]);
+        const title = text('strong', COMPANY.includes(r.device) ? data.labels[r.device] || choices[r.device] : r.name + ' · ' + data.labels[r.device]);
         const status = text('span', r.pending ? '확인 대기' : !r.seen ? '접속 기록 없음' : (recent ? '최근 접속 ' : '마지막 접속 ') + stamp(r.seen));
         if (recent) status.className = 'device-recent';
         card.append(title,status);
+        if (r.seen && COMPANY.includes(r.device)) card.append(text('small', r.name + ' 계정으로 접속'));
         for (const a of r.logs) {
           const line = text('div','[' + a.code + '] ' + data.apps[a.code[2]] + ' · ' + a.events + '회');
           line.append(text('small','마지막 업무 ' + stamp(a.last_at)));

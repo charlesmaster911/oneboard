@@ -161,7 +161,7 @@ export function toTitle(text) {
   return (short || rest).trim();
 }
 
-const CODE = '[CJNSAPT?][HOMSP12?][XCGAPB?]';
+const CODE = '[CJNSAPT?][HOMSP123?][XCGAPB?]';
 const SIGN = new RegExp(`^\\s*\\[\\s*(?:(${CODE})\\s*(?:→|->)\\s*)?(${CODE})(\\*)?\\s*\\]\\s*`);
 const SIGN_FACTS = { 작성: 'author', 요청: 'requested', 지시: 'directed', 승인: 'approved' };
 

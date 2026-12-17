@@ -35,9 +35,9 @@ test('no heartbeat until registration, account isolation, stop on logout',async(
   vi.useRealTimers();
 });
 test('한 브라우저는 한 기기만 남기고, 잘못 등록한 기기는 풀어 준다',async()=>{
-  expect(choicesFor('Mozilla/5.0 (Windows NT 10.0; Win64)')).toEqual(['H','O','S']);
+  expect(choicesFor('Mozilla/5.0 (Windows NT 10.0; Win64)')).toEqual(['H','O','3','S']);
   expect(choicesFor('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)')).toEqual(['P','1','2']);
-  expect(choicesFor('Mozilla/5.0 (Macintosh; Intel Mac OS X)')).toEqual(['M','H','O','S']);
+  expect(choicesFor('Mozilla/5.0 (Macintosh; Intel Mac OS X)')).toEqual(['M','H','O','3','S']);
   const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
   const root=document.createElement('section');
   const rows={...data,labels:{...data.labels,1:'회사폰 1'},devices:[{owner:'C',name:'찰스',device:'1',seen:data.now,mine:true},{owner:'J',name:'전찬호',device:'O',seen:data.now,mine:false}]};
@@ -55,7 +55,7 @@ test('한 브라우저는 한 기기만 남기고, 잘못 등록한 기기는 �
   await choose('H'); await choose('O');
   expect(sent()).toEqual(['POST /seen{"device":"H"}','DELETE /H','POST /seen{"device":"O"}']);
   const erase=[...root.querySelectorAll('article button')];
-  expect(erase.map(node=>node.getAttribute('aria-label'))).toEqual(['찰스 · 회사폰 1 접속 기록 지우기']);
+  expect(erase.map(node=>node.getAttribute('aria-label'))).toEqual(['회사폰 1 접속 기록 지우기']);
   const arrive=[]; const order=[];
   api.mockImplementation((url,options)=>{ if(options?.method) order.push(options.method); return options?.method==='POST' ? new Promise(resolve=>{ arrive.push(()=>resolve({ok:true})); }) : Promise.resolve({ok,json:async()=>rows}); });
   for(let i=0;i<2;i+=1) document.dispatchEvent(new Event('visibilitychange'));
@@ -69,4 +69,12 @@ test('한 브라우저는 한 기기만 남기고, 잘못 등록한 기기는 �
   expect(sent().at(-1)).toBe('DELETE /1');
   expect(root.querySelector('[role=status]').textContent).toContain('지우지 못했습니다');
   panel.setUser(null); localStorage.clear(); vi.restoreAllMocks();
+});
+test('회사 기기는 누구 계정으로 열어도 한 칸이고, 쓰기 전에도 자리가 보인다',()=>{
+  const seen=(name,owner,device,at)=>({name,owner,device,seen:at,mine:false});
+  const rows=deviceRows({...data,all:true,owners:{C:'찰스',T:'회사 공용'},
+    devices:[seen('찰스','C','1','2026-12-17T00:01:00Z'),seen('직원','S','1','2026-12-17T00:03:00Z')],
+    signed:[{code:'T1X',events:2,last_at:data.now},{code:'C3C',events:1,last_at:data.now}]});
+  const company=rows.filter(({device})=>'123'.includes(device)).map(({device,name,seen:at,logs,pending})=>[device,at&&name,logs.map(({code})=>code),Boolean(pending)]);
+  expect(company.sort()).toEqual([['1','직원',['T1X'],false],['2',null,[],true],['3',null,['C3C'],false]]);
 });
