@@ -56,6 +56,8 @@ export function announceAuthTransition(user, reason) {
   target?.focus?.();
 }
 
+export const changedPerson = (before, user) => Boolean(before && user && user.id !== before);
+
 const linkedCode = () => /^#login=(\d{10})$/.exec(globalThis.location?.hash || '')?.[1] || '';
 
 // 로그인 번호 칸. 처음 로그인 확인이 끝난 뒤에 열어, 늦게 온 옛 로그인이 새 로그인을 덮지 않게 한다.
@@ -129,7 +131,15 @@ export function bootOneBoard() {
   globalThis.dispatchEvent?.(new Event('oneboard:session-ready'));
 
   renderAuthShell(null);
+  let person = '';
   onAuthChanged((user, { reason } = {}) => {
+    // 같은 화면에서 다른 사람으로 로그인하면 앞사람이 쓰던 창이 남지 않게 처음부터 다시 연다.
+    if (changedPerson(person, user)) {
+      if (linkedCode()) history.replaceState(null, '', location.pathname);
+      location.reload();
+      return;
+    }
+    person = user?.id || person;
     if (reason === 'signed-in' || reason === 'initial-unauthenticated') {
       if (googleClientId) setText(document.getElementById('login-status'), linkedCode() && !user ? '번호가 채워져 있습니다. 「들어가기」를 눌러 주세요.' : '');
     }

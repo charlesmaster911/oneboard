@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { initAuth, onAuthChanged } from '../modules/auth.js';
-import { installCodeLogin } from '../modules/main.js';
+import { changedPerson, installCodeLogin } from '../modules/main.js';
 import { deviceRows, installDevices, inviteText } from '../modules/devices.js';
 
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } });
@@ -40,6 +40,13 @@ test('번호 링크로 열면 번호가 채워지고, 눌러야 들어가며, �
   expect(location.hash).toBe('');
   expect(document.querySelector('input').value).toBe('');
   off();
+});
+
+test('같은 화면에서 다른 사람이 들어올 때만 화면을 새로 연다', () => {
+  expect(changedPerson('', { id:'a' })).toBe(false);
+  expect(changedPerson('a', null)).toBe(false);
+  expect(changedPerson('a', { id:'a' })).toBe(false);
+  expect(changedPerson('a', { id:'b' })).toBe(true);
 });
 
 test('틀린 번호는 이유를 알리고 다시 넣을 수 있다', async () => {
