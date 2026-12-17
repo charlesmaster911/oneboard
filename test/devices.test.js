@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest';
-import { installDevices, deviceRows } from '../modules/devices.js';
+import { choicesFor, installDevices, deviceRows } from '../modules/devices.js';
 const data = {now:'2026-12-17T00:00:00Z',devices:[{owner:'C',name:'찰스',device:'H',seen:'2026-12-16T23:59:00Z'}],
   signed:[{code:'COC',events:4,last_at:'2026-12-16T22:50:00Z'}],owners:{C:'찰스'},labels:{H:'홈',O:'사무실'},apps:{C:'클로드'}};
 test('access and agent activity are separate',()=>{
@@ -33,4 +33,31 @@ test('no heartbeat until registration, account isolation, stop on logout',async(
   expect(api.mock.calls.length).toBe(count);
   expect(root.textContent).toBe('');
   vi.useRealTimers();
+});
+test('한 브라우저는 한 기기만 남기고, 잘못 등록한 기기는 풀어 준다',async()=>{
+  expect(choicesFor('Mozilla/5.0 (Windows NT 10.0; Win64)')).toEqual(['H','O','S']);
+  expect(choicesFor('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)')).toEqual(['P','1','2']);
+  expect(choicesFor('Mozilla/5.0 (Macintosh; Intel Mac OS X)')).toContain('M');
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+  const root=document.createElement('section');
+  const rows={...data,devices:[{owner:'C',name:'찰스',device:'1',seen:data.now,mine:true},{owner:'J',name:'전찬호',device:'O',seen:data.now,mine:false}]};
+  let ok=true;
+  const api=vi.fn(async(url,options)=>({ok:options?.method==='DELETE'?ok:true,json:async()=>rows}));
+  const sent=()=>api.mock.calls.filter(([,options])=>options?.method).map(([url,{method,body}])=>method+' '+url.replace('/team/devices','')+(body||''));
+  localStorage.setItem('oneboard.device.v1.c','M');
+  vi.spyOn(navigator,'userAgent','get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+  const panel=installDevices(api,root);
+  panel.setUser({id:'c'});
+  await settle();
+  expect(sent()).toEqual(['DELETE /M']);
+  expect(localStorage.getItem('oneboard.device.v1.c')).toBeNull();
+  const choose=async value=>{ const select=root.querySelector('select'); select.value=value; select.dispatchEvent(new Event('change')); root.querySelector('.btn-primary').click(); await settle(); };
+  await choose('H'); await choose('O');
+  expect(sent().slice(1)).toEqual(['POST /seen{"device":"H"}','DELETE /H','POST /seen{"device":"O"}']);
+  const erase=[...root.querySelectorAll('article button')];
+  expect(erase.map(node=>node.getAttribute('aria-label'))).toEqual(['찰스 · 회사폰 1 접속 기록 지우기']);
+  ok=false; erase[0].click(); await settle();
+  expect(sent().at(-1)).toBe('DELETE /1');
+  expect(root.querySelector('[role=status]').textContent).toContain('지우지 못했습니다');
+  panel.setUser(null); localStorage.clear(); vi.restoreAllMocks();
 });

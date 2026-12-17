@@ -6,6 +6,13 @@ const stamp = value => fmt.format(new Date(value));
 const text = (tag, value) => el(tag, { text:value });
 const choices = { H:'홈', O:'사무실', M:'맥북', S:'홈서버', P:'찰스 폰', 1:'회사폰 1', 2:'회사폰 2' };
 
+// 이 브라우저에서 고를 수 있는 기기만 보여 준다. 윈도 PC에서 맥북이나 폰을 고르지 못한다.
+export function choicesFor(userAgent = navigator.userAgent) {
+  if (/iPhone|iPad|Android/.test(userAgent)) return ['P','1','2'];
+  if (/Windows/.test(userAgent)) return ['H','O','S'];
+  return Object.keys(choices);
+}
+
 export function deviceRows(data) {
   const map = new Map();
   function row(id, name, device) {
@@ -16,6 +23,7 @@ export function deviceRows(data) {
     const key = d.owner === '?' ? d.name + ':' + d.device : d.owner + d.device;
     const entry = row(key, d.name, d.device);
     if (!entry.seen || entry.seen < d.seen) entry.seen = d.seen;
+    entry.mine ||= d.mine;
   }
   for (const log of data.signed) {
     const [owner,device] = log.code;
@@ -43,6 +51,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     let live = true, version = 0, registered = '';
     try { registered = localStorage.getItem(key) || ''; } catch { /* optional */ }
     if (!Object.hasOwn(choices, registered)) registered = '';
+    const allowed = choicesFor();
     const header = el('div', { className:'device-head' });
     const refresh = text('button','현황 새로고침');
     refresh.className = 'today-text-button';
@@ -51,7 +60,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     const form = el('div', { className:'device-head' });
     const select = el('select', { attributes:{ 'aria-label':'이 브라우저의 기기' } });
     select.append(new Option('기기 선택',''));
-    for (const [code,label] of Object.entries(choices)) select.append(new Option(label,code));
+    for (const code of allowed) select.append(new Option(choices[code],code));
     select.value = registered;
     const save = text('button','이 기기 등록');
     save.className = 'btn-primary';
@@ -62,7 +71,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     const guide = el('details', {});
     guide.hidden = true;
     const scope = text('p','');
-    const info = text('p','등록하면 원보드 탭이 보일 때 2분마다 접속을 알립니다. 기기명은 직접 선택하며 본인과 대표가 마지막 접속 시각을 7일간 볼 수 있습니다. AI 업무는 최근 7일 서명 기록이며 실행 중임을 보증하지 않습니다.');
+    const info = text('p','지금 보고 있는 이 기기 하나만 고르세요. 다른 기기는 그 기기에서 원보드를 열고 등록합니다. 등록하면 원보드 탭이 보일 때 2분마다 접속을 알리고, 본인과 대표가 마지막 접속 시각을 7일간 볼 수 있습니다. AI 업무는 최근 7일 서명 기록이며 실행 중임을 보증하지 않습니다.');
     const current = text('strong','');
     function label() {
       current.textContent = registered ? '이 브라우저 · ' + choices[registered] : '이 브라우저 · 미등록';
@@ -99,6 +108,17 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
           card.append(line);
         }
         if (!r.logs.length) card.append(text('small','최근 AI 서명 없음'));
+        if (r.mine && r.device !== registered) {
+          const erase = text('button','이 접속 기록 지우기');
+          erase.className = 'today-text-button';
+          erase.setAttribute('aria-label', title.textContent + ' 접속 기록 지우기');
+          erase.onclick = async () => {
+            const done = await forget(r.device);
+            await update(false);
+            if (!done) notice.textContent = '접속 기록을 지우지 못했습니다. 다시 눌러 주세요.';
+          };
+          card.append(erase);
+        }
         list.append(card);
       }
     }
@@ -128,21 +148,31 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
         }
       }
     }
-    function change(value) {
+    async function forget(device) {
+      try {
+        return (await fetcher('/team/devices/' + device, { method:'DELETE', authRetry:false })).ok;
+      } catch { return false; }
+    }
+    async function change(value) {
+      const before = registered;
       try {
         if (value) localStorage.setItem(key,value);
         else localStorage.removeItem(key);
       } catch { notice.textContent = '브라우저 저장소를 사용할 수 없습니다.'; return; }
       registered = select.value = value;
       label();
-      void update(true);
+      // 한 브라우저는 한 기기다. 바꾸거나 중지하면 앞에 고른 기기의 접속 기록을 지운다.
+      const done = !before || before === value || await forget(before);
+      if (!live) return;
+      await update(true);
+      if (live && !done) notice.textContent = '앞 기기의 접속 기록을 지우지 못했습니다. 그 칸의 「이 접속 기록 지우기」를 눌러 주세요.';
     }
     save.onclick = () => change(select.value);
     clear.onclick = () => change('');
     refresh.onclick = () => update(true);
     const tick = () => {
       try { registered = localStorage.getItem(key) || ''; } catch { registered = ''; }
-      if (!Object.hasOwn(choices, registered)) registered = '';
+      if (!allowed.includes(registered)) registered = '';
       label();
       void update(true);
     };
@@ -156,7 +186,9 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       document.removeEventListener('visibilitychange',tick);
       globalThis.removeEventListener('oneboard:team-changed',changed);
     };
-    void update(true);
+    // 이 기기일 수 없는 이름으로 등록돼 있으면 풀고 다시 고르게 한다.
+    if (registered && !allowed.includes(registered)) void change('');
+    else void update(true);
   }
   return { setUser };
 }

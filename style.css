@@ -3124,4 +3124,5 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .device-grid span,.device-grid small { display:block; margin-top:5px; font-size:13px; color:#53667c; }
 .device-grid div { border-top:1px solid #dce4ef; margin-top:12px; padding-top:10px; color:#174a99; font-weight:600; }
 .device-grid small { font-weight:400; }
+.device-grid button { margin-top:8px; }
 .device-grid .device-recent { color:#00664e; font-weight:600; }
