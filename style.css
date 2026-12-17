@@ -2980,10 +2980,10 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .today-head h2 { font-size: 24px; }
 .today-head p { color: var(--text-2); font-size: 15px; }
 .today-head .today-status { flex: 1 1 220px; min-height: 22px; color: #1D4ED8; }
-.today-say, .today-week, .today-mine, .today-team, .today-handoffs, .today-unsent, .today-failed {
+.today-say, .today-week, .today-mine, .today-team, .today-summary, .today-notices, .today-handoffs, .today-unsent, .today-failed {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 18px 20px;
 }
-.today-say, .today-handoffs, .today-unsent { margin-bottom: 16px; }
+.today-say, .today-summary, .today-notices, .today-handoffs, .today-unsent { margin-bottom: 16px; }
 .today-say { border-color: #93C5FD; }
 .today-say > label { display: block; margin-bottom: 8px; font-size: 17px; font-weight: 700; }
 .today-say > .form-textarea { font-size: 16px; line-height: 1.6; }
@@ -3044,6 +3044,22 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .today-team li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .today-team .today-task-head span:first-child { flex: 1; }
 .today-team summary { padding: 8px 0; color: #1D4ED8; font-weight: 600; cursor: pointer; }
+.today-summary ul { list-style: none; }
+.today-summary li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.today-summary h5 { margin: 12px 0 6px; font-size: 14px; font-weight: 700; }
+.today-summary .summary-open { color: #991B1B; }
+.today-summary .summary-done { color: #065F46; }
+.summary-person { min-width: 0; }
+.summary-range { display: flex; gap: 4px; margin-left: auto; }
+.summary-range .today-text-button { margin-left: 0; }
+.summary-range [aria-pressed="true"] { color: #fff; background: #2563EB; }
+.today-summary summary, .today-notices summary { width: fit-content; padding: 8px 0; color: #1D4ED8; font-weight: 600; cursor: pointer; }
+.today-notices { margin-top: 16px; }
+.today-notices p { margin: 6px 0; color: #475569; }
+.notice-person { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--border); }
+.notice-person > span { flex: 1 1 200px; color: #475569; }
+.notice-person form { display: flex; flex: 1 1 420px; flex-wrap: wrap; gap: 8px; }
+.notice-person .form-input { flex: 1 1 200px; width: auto; min-width: 0; }
 .today-handoffs ul, .today-handoffs ol { list-style: none; }
 .today-id-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 10px 0 16px; }
 .today-id-cards > li { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-sm); background: #F8FAFC; overflow-wrap: anywhere; }
@@ -3082,7 +3098,7 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
   .today-head .today-status { order: 1; flex-basis: 100%; min-height: 0; }
   .today-head [data-today-refresh] { margin-left: auto; }
   .today-head .btn-primary, .today-head .btn-secondary { padding-inline: 12px; }
-  .today-say, .today-week, .today-mine, .today-team, .today-handoffs, .today-unsent { padding: 16px 14px; }
+  .today-say, .today-week, .today-mine, .today-team, .today-summary, .today-notices, .today-handoffs, .today-unsent { padding: 16px 14px; }
   .today-goal-line { grid-template-columns: minmax(0, 1fr) auto; }
   .today-goal-line .form-input:first-child { grid-column: 1 / -1; }
 }

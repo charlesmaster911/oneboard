@@ -7,6 +7,7 @@ import { installDailySales } from './daily-sales.js';
 import { installSalesStrategy } from './sales-strategy.js';
 import { installDevices } from './devices.js';
 import { installToday } from './today.js';
+import { installNotices, installSummary } from './summary.js';
 import { installJandiArchive } from './jandi-archive.js';
 
 globalThis.ONEBOARD_COLLABORATION = Object.freeze({ ...collaboration });
@@ -122,6 +123,8 @@ export function bootOneBoard() {
   const dailySales = installDailySales({ fetcher: apiFetch });
   const salesStrategy = installSalesStrategy({ fetcher: apiFetch });
   const devices = installDevices(apiFetch);
+  const summary = installSummary(apiFetch);
+  const notices = installNotices(apiFetch);
   const today = installToday({ fetcher: apiFetch });
   const jandiArchive = installJandiArchive({ fetcher: apiFetch });
   const gate = createAuthenticatedSessionGate();
@@ -148,6 +151,8 @@ export function bootOneBoard() {
     salesStrategy.setUser(user);
     today.setUser(user);
     devices.setUser(user);
+    summary.setUser(user);
+    notices.setUser(user);
     jandiArchive.setUser(user);
     gate.publish(user);
     announceAuthTransition(user, reason);

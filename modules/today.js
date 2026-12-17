@@ -144,6 +144,8 @@ export function installToday({
   const body = root.querySelector('[data-today-body]');
   const status = root.querySelector('[role=status]');
   const dateLabel = root.querySelector('[data-today-date]');
+  // 「된 것과 안 된 것」은 summary.js가 채운다. 여기서는 자리만 잡아 준다.
+  const summaryBox = root.querySelector('#teamSummary');
   const blankView = () => ({ seat: null, openId: null, waitingOpen: false, goalsOpen: false, editingGoals: false, undo: null });
   let user = null;
   let revision = 0;
@@ -476,7 +478,7 @@ export function installToday({
       field('task', '할 일', title),
       manager ? field('assignee', '담당', select(seatPairs(), task.assignee)) : null,
       field('due_date', '기한', due, due.disabled ? '정해진 기한은 관리자가 바꿉니다' : null),
-      field('waiting_for', '답을 기다리는 사람', waitingFor),
+      field('waiting_for', '누구의 답을 기다리나요', waitingFor, '답을 줘야 하는 사람입니다. 일을 맡을 사람은 「담당」에서 고릅니다'),
       field('blocked_reason', '막힌 이유', input(task.blocked_reason, { maxlength: 300 })),
       field('memo', '메모', memo)),
     el('details', {}, el('summary', { text: '더 적기' }), el('fieldset', { attributes: { 'aria-label': '더 적기' } },
@@ -724,6 +726,7 @@ export function installToday({
     renderExamples();
     replaceChildren(body,
       el('div', { className: 'today-middle' }, renderMine(), renderTeam()),
+      summaryBox,
       renderHandoffs(),
       renderUnsent(),
       renderGoals());
