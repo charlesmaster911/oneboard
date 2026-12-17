@@ -10,7 +10,7 @@ const choices = { H:'홈', O:'사무실', M:'맥북', S:'홈서버', P:'찰스 �
 export function choicesFor(userAgent = navigator.userAgent) {
   if (/iPhone|iPad|Android/.test(userAgent)) return ['P','1','2'];
   if (/Windows/.test(userAgent)) return ['H','O','S'];
-  return Object.keys(choices);
+  return ['M','H','O','S'];
 }
 
 export function deviceRows(data) {
@@ -48,10 +48,11 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     root.hidden = true;
     if (!user?.id || user.role === 'system') return;
     const key = 'oneboard.device.v1.' + user.id;
-    let live = true, version = 0, registered = '';
+    let live = true, version = 0, registered = '', pinging = null;
     try { registered = localStorage.getItem(key) || ''; } catch { /* optional */ }
-    if (!Object.hasOwn(choices, registered)) registered = '';
     const allowed = choicesFor();
+    // 이 기기일 수 없는 이름으로 등록돼 있으면 풀고 다시 고르게 한다. 그 이름의 진짜 기기 기록일 수 있어 지우지는 않는다.
+    if (!allowed.includes(registered)) registered = '';
     const header = el('div', { className:'device-head' });
     const refresh = text('button','현황 새로고침');
     refresh.className = 'today-text-button';
@@ -129,8 +130,9 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       try {
         let failed = false;
         if (registered && ping) {
-          const result = await fetcher('/team/devices/seen', { method:'POST', authRetry:false,
+          pinging = fetcher('/team/devices/seen', { method:'POST', authRetry:false,
             headers:{'Content-Type':'application/json'}, body:JSON.stringify({device:registered}) });
+          const result = await pinging;
           if (!same()) return;
           failed = !result.ok;
         }
@@ -150,6 +152,9 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     }
     async function forget(device) {
       try {
+        // 먼저 보낸 접속 알림이 지운 뒤에 도착하면 되살아나므로 끝나기를 기다린다.
+        await pinging?.catch?.(() => null);
+        if (!live) return true;
         return (await fetcher('/team/devices/' + device, { method:'DELETE', authRetry:false })).ok;
       } catch { return false; }
     }
@@ -186,9 +191,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       document.removeEventListener('visibilitychange',tick);
       globalThis.removeEventListener('oneboard:team-changed',changed);
     };
-    // 이 기기일 수 없는 이름으로 등록돼 있으면 풀고 다시 고르게 한다.
-    if (registered && !allowed.includes(registered)) void change('');
-    else void update(true);
+    void update(true);
   }
   return { setUser };
 }
