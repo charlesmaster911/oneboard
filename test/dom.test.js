@@ -185,7 +185,7 @@ test('the retained page exposes only wired buttons and explicit non-loading stat
   const page = new DOMParser().parseFromString(source, 'text/html');
   const allowedButtonIds = new Set([
     'reloadMembers', 'saveMember', 'cancelMemberEdit', 'dailySalesApply',
-    'logout-button', 'notifBell', 'notifReadAll', 'refreshTeamBtn', 'addTaskBtn',
+    'loginCodeSubmit', 'logout-button', 'notifBell', 'notifReadAll', 'refreshTeamBtn', 'addTaskBtn',
     'closeTaskModal', 'cancelTask', 'saveTask', 'deleteTask',
     'intCalPrev', 'intCalNext', 'intCalToday',
     'weeklyPrev', 'weeklyNext', 'weeklyImportSheetBtn',

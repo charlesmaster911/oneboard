@@ -7,6 +7,18 @@ const text = (tag, value) => el(tag, { text:value });
 const choices = { H:'홈', O:'사무실', M:'맥북', S:'홈서버', P:'찰스 폰', 1:'회사폰 1', 2:'회사폰 2', 3:'회사 여분 컴퓨터' };
 // 사람마다 나누지 않고 회사 기기로 한 칸씩 보여 준다. 누구 계정으로 열어도 같은 칸이다.
 const COMPANY = ['1','2','3'];
+// 구글 계정 없이 들어올 로그인 번호를 만들 수 있는 자리. 서버의 loginCodes.js와 같다.
+const CODE_SEATS = ['JO','NO','SO','T1','T2','T3'];
+const spaced = code => code.replace(/(\d{3})(\d{3})(\d{4})/,'$1 $2 $3');
+
+export function inviteText({ who, where, code, until, origin }) {
+  return [who + ' 원보드 로그인',
+    '1. ' + where + '의 크롬에서 아래 주소를 엽니다.',
+    origin + '/#login=' + code,
+    '2. 「들어가기」를 한 번 누르면 끝입니다. 기기 등록도 같이 됩니다.',
+    '주소가 안 눌리면 ' + origin + ' 을 열고 번호 ' + spaced(code) + ' 을 넣어 주세요.',
+    '한 번만 쓸 수 있고 ' + until + '까지 됩니다. 다른 사람에게 전하지 마세요.'].join('\n');
+}
 
 // 이 브라우저에서 고를 수 있는 기기만 보여 준다. 윈도 PC에서 맥북이나 폰을 고르지 못한다.
 export function choicesFor(userAgent = navigator.userAgent) {
@@ -18,7 +30,7 @@ export function choicesFor(userAgent = navigator.userAgent) {
 export function deviceRows(data) {
   const map = new Map();
   function row(id, name, device) {
-    if (!map.has(id)) map.set(id, { name, device, seen:null, logs:[] });
+    if (!map.has(id)) map.set(id, { name, device, seat:COMPANY.includes(id) ? 'T' + id : id, seen:null, logs:[] });
     return map.get(id);
   }
   for (const d of data.devices) {
@@ -88,7 +100,55 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     root.hidden = false;
     label();
 
+    const codes = new Map();
+    let shown = null;
+    function addCode(card, r, title) {
+      const made = codes.get(r.seat);
+      // 그 번호로 들어와 접속이 찍혔으면 번호를 치운다.
+      if (made && r.seen && Date.parse(r.seen) > Date.parse(made.expiresAt) - 86400000) codes.delete(r.seat);
+      const now = codes.get(r.seat);
+      if (now) {
+        const until = stamp(now.expiresAt);
+        const number = text('strong', spaced(now.code));
+        number.className = 'device-code';
+        const box = el('div');
+        box.append(number, text('small','로그인 번호 · 한 번만, ' + until + '까지'));
+        const copy = text('button','보낼 안내 글 복사');
+        copy.className = 'today-text-button';
+        copy.setAttribute('aria-label', title + ' 안내 글 복사');
+        copy.onclick = async () => {
+          const company = COMPANY.includes(r.device);
+          try {
+            await navigator.clipboard.writeText(inviteText({ who:company ? choices[r.device] : now.name + ' 님', where:company ? choices[r.device] : '사무실 컴퓨터', code:now.code, until, origin:location.origin }));
+            notice.textContent = title + ' 안내 글을 복사했습니다. 그 사람에게만 보내 주세요.';
+          } catch { notice.textContent = '복사하지 못했습니다. 화면의 번호를 직접 알려 주세요.'; }
+        };
+        box.append(copy);
+        card.append(box);
+      }
+      const make = text('button', now ? '새 번호로 바꾸기' : '로그인 번호 만들기');
+      make.className = 'today-text-button';
+      make.setAttribute('aria-label', title + ' ' + make.textContent);
+      make.onclick = async () => {
+        make.disabled = true;
+        let message = '';
+        try {
+          const res = await fetcher('/team/devices/codes', { method:'POST',
+            headers:{'Content-Type':'application/json'}, body:JSON.stringify({seat:r.seat}) });
+          const body = await res.json();
+          if (!live) return;
+          if (res.ok) codes.set(r.seat, body);
+          else message = body.error;
+        } catch { message = '로그인 번호를 만들지 못했습니다. 다시 눌러 주세요.'; }
+        if (!live) return;
+        if (shown) render(shown);
+        notice.textContent = message;
+      };
+      card.append(make);
+    }
+
     function render(data) {
+      shown = data;
       const rows = deviceRows(data);
       const now = Date.parse(data.now);
       scope.textContent = (data.all ? '전체' : '내 계정') + ' · ' + stamp(data.now) + ' 기준 (한국 시간) · 최근 접속 기준 5분 · 확인 대기는 사용 여부 미확인';
@@ -113,6 +173,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
           card.append(line);
         }
         if (!r.logs.length) card.append(text('small','최근 AI 서명 없음'));
+        if (data.all && CODE_SEATS.includes(r.seat)) addCode(card, r, title.textContent);
         if (r.mine && r.device !== registered) {
           const erase = text('button','이 접속 기록 지우기');
           erase.className = 'today-text-button';

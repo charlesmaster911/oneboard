@@ -5,7 +5,7 @@ const AUTH_TIMEOUT_MS = 20000;
 
 // Bound both the response headers and body. A stalled backend must not keep the
 // login shell blank indefinitely, and a late response must never restore auth.
-export async function authRequest(path, options = {}) {
+export async function authRequest(path, { timeoutMs = AUTH_TIMEOUT_MS, ...options } = {}) {
   const controller = new AbortController();
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -14,7 +14,7 @@ export async function authRequest(path, options = {}) {
       error.code = 'AUTH_SERVICE_TIMEOUT';
       reject(error);
       controller.abort();
-    }, AUTH_TIMEOUT_MS);
+    }, timeoutMs);
   });
   try {
     return await Promise.race([

@@ -299,6 +299,10 @@ body {
 
 .login-card h1 { font-size: 34px; letter-spacing: -.04em; }
 .login-copy { margin: 12px auto 28px; color: var(--text-2); line-height: 1.65; }
+.login-code { display: flex; gap: 8px; }
+.login-code input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; font: inherit; font-size: 16px; letter-spacing: .04em; border: 1px solid #bdcada; border-radius: 8px; }
+.login-code button { min-height: 44px; white-space: nowrap; }
+.login-or { margin: 22px 0 12px; color: var(--text-2); font-size: 13px; }
 .google-signin { min-height: 44px; display: flex; justify-content: center; }
 .login-status { min-height: 20px; margin-top: 14px; color: var(--text-2); font-size: 12px; }
 
@@ -3125,4 +3129,5 @@ button.weekly-item-del { border: 0; background: transparent; font-family: inheri
 .device-grid div { border-top:1px solid #dce4ef; margin-top:12px; padding-top:10px; color:#174a99; font-weight:600; }
 .device-grid small { font-weight:400; }
 .device-grid button { margin-top:8px; }
+.device-grid .device-code { font-size:20px; letter-spacing:.06em; color:#192c42; }
 .device-grid .device-recent { color:#00664e; font-weight:600; }

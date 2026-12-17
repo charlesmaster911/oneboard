@@ -48,6 +48,24 @@ async function acceptGoogleCredential(credential) {
   return user;
 }
 
+// 대표가 만들어 준 한 번짜리 번호로 들어온다. 번호에 적힌 기기로 등록까지 한다.
+// 번호는 서버가 받는 순간 쓴 것이 되므로, 자던 서버가 깨어나는 시간(약 1분)까지 기다린다.
+export async function signInWithCode(code) {
+  const epoch = beginSessionFamily();
+  const result = await authRequest('/auth/code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+    timeoutMs: 90000,
+  });
+  const user = await readAuthResponse(result, epoch);
+  try {
+    localStorage.setItem('oneboard.device.v1.' + user.id, result.payload.data.device);
+  } catch { /* 저장이 막혀 있으면 기기만 직접 고르면 된다 */ }
+  publish(user);
+  return user;
+}
+
 function mountGoogleButton({ googleClientId, google }) {
   const mount = document.getElementById('google-signin');
   const provider = google?.accounts?.id;
@@ -83,11 +101,14 @@ function mountGoogleButton({ googleClientId, google }) {
 export async function initAuth({
   googleClientId,
   google = globalThis.google,
+  restore = true,
 } = {}) {
   currentUser = null;
   beginSessionFamily();
 
-  try {
+  // 로그인 번호 링크로 열었으면 이 브라우저에 남은 다른 사람의 로그인을 되살리지 않는다.
+  if (!restore) publish(null, 'initial-unauthenticated');
+  else try {
     const session = await refreshSession();
     publish(session.user, 'signed-in');
   } catch (error) {
