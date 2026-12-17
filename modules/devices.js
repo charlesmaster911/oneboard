@@ -130,9 +130,10 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       try {
         let failed = false;
         if (registered && ping) {
-          pinging = fetcher('/team/devices/seen', { method:'POST', authRetry:false,
+          const ask = fetcher('/team/devices/seen', { method:'POST', authRetry:false,
             headers:{'Content-Type':'application/json'}, body:JSON.stringify({device:registered}) });
-          const result = await pinging;
+          pinging = Promise.allSettled([pinging, ask]);
+          const result = await ask;
           if (!same()) return;
           failed = !result.ok;
         }
@@ -153,7 +154,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     async function forget(device) {
       try {
         // 먼저 보낸 접속 알림이 지운 뒤에 도착하면 되살아나므로 끝나기를 기다린다.
-        await pinging?.catch?.(() => null);
+        await pinging;
         if (!live) return true;
         return (await fetcher('/team/devices/' + device, { method:'DELETE', authRetry:false })).ok;
       } catch { return false; }
