@@ -93,6 +93,22 @@ describe('API session lifecycle', () => {
       .toBe('Bearer fresh-access-token');
   });
 
+  test('another person signing in from a second tab never receives what this tab was saving', async () => {
+    const token = userId => ['h', btoa(JSON.stringify({ userId })), 's'].join('.');
+    for (const [next, calls] of [['b', 2], ['a', 3]]) {
+      setAccessToken(token('a'));
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(200, sessionPayload(token(next))))
+        .mockResolvedValueOnce(jsonResponse(200, {}));
+      vi.stubGlobal('fetch', fetch);
+      const saving = apiFetch('/team/tasks', { method:'POST', body:'{}' });
+      if (next === 'b') await expect(saving).rejects.toMatchObject({ code:'SESSION_EXPIRED' });
+      else expect((await saving).status).toBe(200);
+      expect(fetch).toHaveBeenCalledTimes(calls);
+    }
+  });
+
   test('a second 401 clears the access token without a second refresh', async () => {
     setAccessToken('expired-access-token');
     const fakeFetch = vi.fn()

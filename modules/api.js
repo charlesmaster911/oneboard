@@ -48,6 +48,13 @@ function accessToken() {
   return sessionStorage.getItem(ACCESS_TOKEN_KEY) || '';
 }
 
+// 표에 적힌 사람. 다른 탭에서 다른 사람이 로그인하면 이 탭의 글이 그 사람 이름으로 저장되는 것을 막는 데 쓴다.
+function holder(token) {
+  try {
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).userId || '';
+  } catch { return ''; }
+}
+
 function clearSession({ notify = true } = {}) {
   sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   if (notify) globalThis.dispatchEvent?.(new Event('oneboard:session-cleared'));
@@ -142,6 +149,11 @@ export async function apiFetch(path, options = {}) {
     if (!requestToken || accessToken() === requestToken) await refreshSession();
   } catch (error) {
     if (error?.code === 'SESSION_SUPERSEDED') throw error;
+    clearSession();
+    throw new SessionExpiredError();
+  }
+  const [before, after] = [holder(requestToken), holder(accessToken())];
+  if (before && after && before !== after) {
     clearSession();
     throw new SessionExpiredError();
   }

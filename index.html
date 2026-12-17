@@ -16,11 +16,11 @@
     <div class="login-logo" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
     <p class="login-eyebrow">AUTHENTICATED OPERATIONS</p>
     <h1 id="login-title" tabindex="-1">OneBoard</h1>
-    <p class="login-copy">대표님께 받은 로그인 번호를 넣으면 들어갑니다.</p>
+    <p class="login-copy">대표님께 받은 번호를 넣어 주세요.</p>
     <form id="login-code-form" class="login-code">
       <label class="sr-only" for="login-code">로그인 번호 10자리</label>
-      <input id="login-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="로그인 번호 10자리" required>
-      <button type="submit" class="btn-primary" id="loginCodeSubmit">들어가기</button>
+      <input id="login-code" disabled inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="로그인 번호 10자리" required>
+      <button type="submit" class="btn-primary" id="loginCodeSubmit" disabled>들어가기</button>
     </form>
     <p class="login-or">또는 등록된 Google 계정으로</p>
     <div id="google-signin" class="google-signin" aria-label="Google 로그인"></div>
