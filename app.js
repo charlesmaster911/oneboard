@@ -1714,7 +1714,6 @@ async function fetchMinutes() {
 }
 
 async function createMinutes(payload) {
-  if (!isWorkspaceManager()) throw new Error('MINUTES_MUTATION_FORBIDDEN');
   const data = await apiFetch('/team/minutes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1724,7 +1723,6 @@ async function createMinutes(payload) {
 }
 
 async function updateMinutes(id, patch) {
-  if (!isWorkspaceManager()) throw new Error('MINUTES_MUTATION_FORBIDDEN');
   const data = await apiFetch(`/team/minutes/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -1733,8 +1731,13 @@ async function updateMinutes(id, patch) {
   return data.minutes;
 }
 
+// 지우기는 관리자와 그 회의록을 쓴 사람만 한다. 서버도 같은 규칙으로 막는다.
+function canDeleteMinutes(minute, user = currentUser()) {
+  if (!minute || !user) return false;
+  return isWorkspaceManager(user) || (user.id != null && minute.created_by != null && String(minute.created_by) === String(user.id));
+}
+
 async function deleteMinutes(id) {
-  if (!isWorkspaceManager()) throw new Error('MINUTES_MUTATION_FORBIDDEN');
   await apiFetch(`/team/minutes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
@@ -1790,10 +1793,10 @@ function renderMinutesDocument(minute) {
   remove.type = 'button';
   remove.dataset.minutesAction = 'delete';
   remove.dataset.minutesId = String(minute.id);
-  actions.append(edit, remove);
-  // 읽기는 모두, 고치기와 지우기는 관리자만. 관리자가 아니면 단추를 아예 붙이지 않는다.
-  if (isWorkspaceManager()) header.append(heading, actions);
-  else header.append(heading);
+  // 고치기는 모두, 지우기는 관리자와 쓴 사람만. 못 지우는 사람에게는 단추를 붙이지 않는다.
+  actions.append(edit);
+  if (canDeleteMinutes(minute)) actions.append(remove);
+  header.append(heading, actions);
 
   const meta = createElement('div', 'minutes-doc-meta');
   meta.append(
@@ -1841,7 +1844,6 @@ function closeMinutesModal() {
 }
 
 function openMinutesModal(minute = null) {
-  if (!isWorkspaceManager()) return;
   editingMinutesId = minute?.id == null ? null : String(minute.id);
   const values = {
     minutesDate: minute?.date ? String(minute.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
@@ -1855,7 +1857,7 @@ function openMinutesModal(minute = null) {
   setText('minutesModalTitle', minute ? '회의록 수정' : '새 회의록');
   setText('minutesMutationStatus', '');
   const remove = minutesField('deleteMinutes');
-  if (remove) remove.hidden = !minute;
+  if (remove) remove.hidden = !canDeleteMinutes(minute);
   const modal = minutesField('minutesModal');
   if (modal) modal.style.display = 'flex';
   minutesField('minutesTitle')?.focus?.();
@@ -1900,7 +1902,8 @@ async function saveMinutesFromModal() {
 }
 
 async function deleteMinutesFromModal(id = editingMinutesId) {
-  if (!id || !isWorkspaceManager()) return;
+  const target = meetingMinutes.find((minute) => String(minute.id) === String(id));
+  if (!id || !canDeleteMinutes(target)) return;
   if (!window.confirm('이 회의록을 삭제할까요?')) return;
   try {
     await deleteMinutes(id);

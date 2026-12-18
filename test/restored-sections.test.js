@@ -90,10 +90,10 @@ test('the authenticated shell opens on today and keeps the six restored working 
     .toEqual(['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'jandi', 'settings']);
   expect(page.querySelector('.section-btn.active').dataset.section).toBe('today');
   expect(page.querySelector('#section-kpi #teamKpiTable')).not.toBeNull();
-  // 회의록은 팀원 모두가 읽고, 새로 쓰는 단추는 관리자에게만 보인다.
+  // 회의록은 팀원 모두가 읽고 새로 쓴다.
   expect(page.querySelector('.section-btn[data-section="minutes"]').dataset.roles).toBe('owner,ops,marketing,member');
   expect(page.querySelector('#section-minutes').dataset.roles).toBe('owner,ops,marketing,member');
-  expect(page.querySelector('#addMinutesBtn').dataset.roles).toBe('owner,ops');
+  expect(page.querySelector('#addMinutesBtn').dataset.roles).toBe('owner,ops,marketing,member');
   expect(page.querySelector('#section-manual #manualSearch')).not.toBeNull();
   expect(page.querySelector('#section-manual #manualViewer')).not.toBeNull();
   expect(page.querySelector('#section-settings[data-roles="owner"] #platformSettingsGrid')).not.toBeNull();
