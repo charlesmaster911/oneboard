@@ -82,3 +82,39 @@ test('회사 기기는 누구 계정으로 열어도 한 칸이고, 쓰기 전�
   for (const devices of [[mine,other],[other,mine]]) expect(deviceRows({...data,signed:[],devices})[0]).toMatchObject({name:'직원',mine:false});
   expect(deviceRows({...data,signed:[],devices:[{...mine,seen:'2026-12-17T00:05:00Z'},other]})[0]).toMatchObject({name:'찰스',mine:true});
 });
+test('접속을 알리지 못해도 현황은 보이고, 아직 연 적 없는 기기는 고장처럼 보이지 않게 한 줄로 모은다',async()=>{
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+  const root=document.createElement('section');
+  const all={...data,all:true,owners:{C:'찰스',J:'가',N:'나',S:'다',T:'회사 공용'},
+    labels:{H:'홈',O:'사무실',M:'맥북',P:'찰스 폰',1:'회사폰 1',2:'회사폰 2',3:'회사 여분 컴퓨터'}};
+  let down=false, expires='2026-12-16T00:00:00Z';
+  const api=vi.fn(async(url,options)=>{
+    if(url.endsWith('/seen')) throw new Error('offline');
+    if(url.endsWith('/codes')) return {ok:true,json:async()=>({code:'1234567890',name:'가',expiresAt:expires})};
+    return {ok:!down,json:async()=>all};
+  });
+  localStorage.setItem('oneboard.device.v1.d','O');
+  vi.spyOn(navigator,'userAgent','get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+  const panel=installDevices(api,root);
+  panel.setUser({id:'d',role:'owner'});
+  await settle();
+  const said=()=>root.querySelector('[role=status]').textContent;
+  const cards=()=>[...root.querySelectorAll('article')].map(card=>card.querySelector('strong').textContent+'|'+card.querySelector('span').textContent);
+  expect(said()).toBe('이번 접속을 기록하지 못했습니다.');
+  expect(cards()).toEqual(['찰스 · 홈|최근 접속 12. 17. 08:59','찰스 · 사무실|접속 기록 없음','가 · 사무실|아직 연 적 없음','나 · 사무실|아직 연 적 없음',
+    '다 · 사무실|아직 연 적 없음','회사폰 1|아직 연 적 없음','회사폰 2|아직 연 적 없음','회사 여분 컴퓨터|아직 연 적 없음']);
+  expect(root.querySelector('.device-grid > p').textContent).toContain('아직 연 적 없는 기기: 찰스 · 맥북, 찰스 · 찰스 폰.');
+  expect(root.textContent).not.toContain('확인 대기');
+  // 쓸 수 있는 때가 지난 번호는 보여 주지도 복사하게 하지도 않는다.
+  const make=()=>[...root.querySelectorAll('article')][2].querySelector('button');
+  make().click(); await settle();
+  expect(root.querySelector('.device-code')).toBeNull();
+  expires='2026-12-18T00:00:00Z';
+  make().click(); await settle();
+  expect(root.querySelector('.device-code').textContent).toBe('123 456 7890');
+  // 새로 읽지 못해도 앞서 읽은 현황은 지우지 않는다.
+  down=true;
+  root.querySelector('.device-head button').click(); await settle();
+  expect([said(),cards().length]).toEqual(['현황을 새로 불러오지 못했습니다. 아래는 앞서 읽은 내용입니다.',8]);
+  panel.setUser(null); localStorage.clear(); vi.restoreAllMocks();
+});

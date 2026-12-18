@@ -115,22 +115,11 @@ describe('오늘 화면', () => {
     ]);
   });
 
-  test('서명을 붙인 글은 그 서명으로 남기고, 일이 손을 바꾼 순서를 보여 준다', async () => {
+  test('서명을 붙인 글은 그 서명으로 남긴다', async () => {
     const write = vi.fn(async () => reply({ ok: true }));
     const by = { code: 'CHC' };
-    const read = { ...by, owner: '가', reading: '가 · 홈 · 클로드' };
-    const step = (at, over) => ({ at: `2026-12-17T0${at}:05:00Z`, person: '가', by: null, to: null, ...over });
     const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '김철수', kind: 'person', tasks: [] }];
-    const handoffs = [{ title: '<b>제안서</b>', seat: '김철수', steps: [
-      step(0, { step: '다 만듦', by: { ...read, author: '[CHX]', approved: '가 3번' } }), step(1, { step: '넘김', to: '김철수' })] },
-    ...Array.from({ length: 5 }, (_, index) => ({ title: `옛일 ${index}`, seat: null, steps: [step(0, { step: '끝냄' })] }))];
-    const { root, press } = await mount(() => ({ ...payload({ ...manager, top: [task('1', { task: '제안서' })] }), handoffs }), { flow, write, role: 'owner' });
-    const box = root.querySelector('.today-handoffs');
-    expect([...box.querySelectorAll('.today-id-cards > li')].map(({ textContent }) => textContent)).toEqual([
-      '가[CHC] 가 · 홈 · 클로드1번 · 마지막 12/17 09:05직접6번 · 마지막 12/17 10:05', '김철수아직 기록 없음']);
-    expect([...box.querySelectorAll('.today-chains > li:first-child ol li')].slice(0, 2).map(({ textContent }) => textContent)).toEqual([
-      '12/17 09:05다 만듦[CHC] 가 · 홈 · 클로드작성 [CHX] · 승인 가 3번', '12/17 10:05넘김 → 김철수가']);
-    expect([box.querySelector('b'), box.querySelector('summary').textContent]).toEqual([null, '나머지 1건 보기']);
+    const { root, press } = await mount(() => payload({ ...manager, top: [task('1', { task: '제안서' })] }), { flow, write, role: 'owner' });
     speak(root, '[CHC]\n제안서 끝났어');
     expect(root.querySelector('.today-signed').textContent).toBe('[CHC] 서명으로 남깁니다');
     await press('이대로 넣기 (1건)');
@@ -190,9 +179,115 @@ describe('오늘 화면', () => {
     }
   });
 
-  test('인수인계 기록을 못 읽으면 비어 있다고 하지 않는다', async () => {
-    const { root } = await mount(() => ({ ...payload(), handoffs: null }));
-    expect(root.querySelector('.today-handoffs').textContent).toContain('불러오지 못했습니다');
+  test('신분증·인수인계와 된 것·안 된 것 칸은 없고, 옛 서버가 기록을 보내도 그리지 않는다', async () => {
+    const { root, fetcher } = await mount(() => ({ ...payload(manager), handoffs: [{ title: '옛일', seat: '가', steps: [] }] }), { role: 'owner' });
+    expect([root.querySelector('.today-handoffs'), root.querySelector('#teamSummary')]).toEqual([null, null]);
+    expect(root.textContent).not.toMatch(/신분증|된 것과 안 된 것/);
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/team/today?include=flow']);
+  });
+
+  const line = (id, over = {}) => ({
+    id, title: `일 ${id}`, state: '하는 중', due_date: DATE, waiting_for: null, destination: null, blocks_others: false, ...over,
+  });
+  const card = (root, seat) => root.querySelector(`[data-team-seat="${seat}"]`);
+  const shownLines = (box) => [...box.querySelectorAll(':scope > ul > li')]
+    .map((item) => [item.querySelector('span').textContent, ...[...item.querySelectorAll('button')].map((node) => node.textContent)]);
+  const submit = async (form, text) => {
+    if (text !== undefined) {
+      form.querySelector('input').value = text;
+      form.querySelector('input').dispatchEvent(new Event('input'));
+    }
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+  };
+  const body = (write, index) => [write.mock.calls[index][0], JSON.parse(write.mock.calls[index][1].body)];
+
+  test('대표는 팀 칸에서 내 답을 기다리는 일에 답하고, 기한 지난 일은 됐다고 하거나 담당자에게 알린다', async () => {
+    const write = vi.fn(async (path) => reply(path.endsWith('/nudge') ? { ok: true, at: null, already: false } : { ok: true }));
+    const flow = [
+      { seat: '가', kind: 'person', current: null, tasks: [] },
+      { seat: '다', kind: 'person', tasks: [line('d1'), line('d2')] },
+      { seat: '온', kind: 'ai', tasks: [line('o1', { state: '기한 지남' }), line('o2')] },
+      { seat: '나', kind: 'person', tasks: [line('n1'), line('n2', { state: '기한 지남', due_date: '2026-12-10' }), line('n3', { state: '기한 지남', waiting_for: '가' })] },
+      { seat: '라', kind: 'person', tasks: [line('r1'), line('r2', { state: '나감' })] },
+    ];
+    const onMe = [
+      { id: 'n3', title: '일 n3', seat: '나', destination: null, due_date: DATE },
+      { id: 'x9', title: '다음 주 일', seat: '다', destination: null, due_date: null },
+    ];
+    const { root, press, status } = await mount(payload({ ...manager, waiting_on_me: onMe }), { flow, write, role: 'owner' });
+    // 내 답이 필요한 사람이 먼저, 그다음 기한 지난 일이 있는 사람, 나머지는 명단 순서.
+    expect([...root.querySelectorAll('[data-team-seat]')].map((node) => node.dataset.teamSeat)).toEqual(['다', '나', '온', '라']);
+    expect(card(root, '나').querySelector('small').textContent).toBe(' 3건 · 내 답 1건 · 기한 지남 1건');
+    expect(shownLines(card(root, '나'))).toEqual([['일 n3', '승인', '답 적기'], ['일 n2', '됐어요', '알리기']]);
+    expect(card(root, '나').querySelector('summary').textContent).toBe('다른 일 1건 보기');
+    // 날짜가 오늘이 아니어서 목록에 없던, 내 답을 기다리는 일도 그 사람 칸에 나온다.
+    expect(shownLines(card(root, '다'))).toEqual([['다음 주 일', '승인', '답 적기']]);
+    // 내가 볼 일이 없는 사람은 지금 하는 일 하나만 펴 둔다. AI 자리에는 알릴 계정이 없다.
+    expect(shownLines(card(root, '라'))).toEqual([['일 r1', '됐어요', '알리기']]);
+    expect(shownLines(card(root, '온'))).toEqual([['일 o1', '됐어요']]);
+    expect([...root.querySelectorAll('.today-on-me li')].map((item) => item.textContent)).toEqual(['나 · 일 n3승인답 적기', '다 · 다음 주 일승인답 적기']);
+
+    await press('승인', card(root, '나'));
+    expect(body(write, 0)).toEqual(['/team/tasks/n3/answer', { task: '일 n3', note: '승인합니다' }]);
+    expect(status()).toBe('나에게 답했습니다: 일 n3');
+
+    // 왼쪽 「내 답을 기다리는 일」에서 답을 적는다. 빈 답은 보내지 않는다.
+    await press('답 적기', root.querySelector('.today-on-me'));
+    const form = () => root.querySelector('[data-ask]');
+    expect([document.activeElement, card(root, '나').querySelector('[data-ask]')]).toEqual([form().querySelector('input'), null]);
+    await submit(form());
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockImplementationOnce(async () => reply({ error: { message: '그 사이 바뀐 일입니다.' } }, 409));
+    await submit(form(), '  금요일까지\n보내 주세요 ');
+    expect([status(), form().querySelector('input').value]).toEqual(['그 사이 바뀐 일입니다.', '  금요일까지\n보내 주세요 '.replace('\n', '')]);
+    await submit(form());
+    expect(body(write, 2)).toEqual(['/team/tasks/n3/answer', { task: '일 n3', note: '금요일까지보내 주세요' }]);
+    expect(form()).toBeNull();
+
+    // 기한 지난 일: 한마디 없이도 알리고, Esc로 닫으면 눌렀던 단추로 돌아간다.
+    await press('알리기', card(root, '나'));
+    form().querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect([form(), document.activeElement.getAttribute('aria-label')]).toEqual([null, '일 n2 알리기']);
+    await press('알리기', card(root, '나'));
+    await submit(form());
+    expect(body(write, 3)).toEqual(['/team/tasks/n2/nudge', { task: '일 n2' }]);
+    expect(status()).toBe('나의 원보드 알림에 남겼습니다. 잔디는 연결되어 있지 않습니다: 일 n2');
+    await press('됐어요', card(root, '나'));
+    expect(JSON.parse(write.mock.calls[4][1].body).items).toEqual([{ op: 'done', id: 'n2', task: '일 n2', assignee: '나' }]);
+
+    // 펴 둔 「다른 일」은 다시 그려도 펴져 있다.
+    const fold = card(root, '나').querySelector('details');
+    fold.open = true;
+    fold.dispatchEvent(new Event('toggle'));
+    await press('됐어요', card(root, '라'));
+    expect([card(root, '나').querySelector('details').open, card(root, '라').querySelector('details').open]).toEqual([true, false]);
+    // 이미 내보낸 일에는 알릴 것이 없다.
+    expect([...card(root, '라').querySelectorAll('details li')].map((item) => [...item.querySelectorAll('button')].map((node) => node.textContent))).toEqual([['됐어요']]);
+    expect(root.querySelector('.today-team .today-section-head p').textContent).toContain('내가 답할 일과 기한 지난 일이 먼저');
+  });
+
+  test('남의 목록을 연 대표는 그 자리에서 담당자에게 알리고, 보낼 때를 알려 준다', async () => {
+    const write = vi.fn(async () => reply({ ok: true, at: '2099-01-05T00:00:00Z', already: false }));
+    const flow = [{ seat: '가', kind: 'person', tasks: [] }, { seat: '나', kind: 'person', tasks: [] }, { seat: '온', kind: 'ai', tasks: [] }];
+    const today = (path) => (path.includes('seat=')
+      ? payload({ ...manager, seat: decodeURIComponent(path.split('seat=')[1]), top: [task('1')] }) : payload({ ...manager, top: [task('1')] }));
+    const { root, press, status } = await mount(today, { flow, write, role: 'owner' });
+    expect(root.querySelector('.today-mine').textContent).not.toContain('알리기');
+    await press('나');
+    // 남의 목록을 열어 둔 동안에는 내 답을 기다리는 일이 오지 않는다고 알려 준다.
+    expect(root.querySelector('.today-team .today-section-head p').textContent).toBe('기한 지난 일이 먼저 나옵니다. 내가 답할 일은 내 목록으로 돌아가면 보입니다');
+    await press('알리기', root.querySelector('.today-mine'));
+    await submit(root.querySelector('[data-ask]'), '오늘 중으로');
+    expect(body(write, 0)).toEqual(['/team/tasks/1/nudge', { task: '일 1', note: '오늘 중으로' }]);
+    expect(status()).toBe('나에게 1/5 09:00에 잔디로 알립니다. 잔디는 평일 9시부터 18시까지만 보냅니다: 일 1');
+    write.mockImplementationOnce(async () => reply({ ok: true, at: '2099-01-05T00:00:00Z', already: true }));
+    await press('알리기', root.querySelector('.today-mine'));
+    await submit(root.querySelector('[data-ask]'));
+    expect(status()).toBe('이미 알림이 나갈 차례입니다: 일 1');
+    await press('내 목록으로');
+    await press('온');
+    expect(root.querySelector('.today-mine').textContent).not.toContain('알리기');
   });
 
   test('AI 자리에도 말로 일을 맡긴다', async () => {

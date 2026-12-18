@@ -246,6 +246,15 @@ describe('말로 적은 글 읽기', () => {
     expect(boss('포장재 발주는 샘플이 안 와서 막혔어')[0]).toMatchObject({ op: 'block', id: '4', note: '샘플이 안 와서' });
     expect(boss('상세페이지는 영희 답 기다리고 있어')[0]).toMatchObject({ op: 'wait', id: '3', note: '박영희' });
     expect(boss('제안서 거래처 답이 아직 안 왔어')[0]).toMatchObject({ op: 'wait', id: '1', note: '거래처' });
+    // 상대를 뒤에 적으면 앞말은 모두 일 이름으로 읽는다.
+    expect(boss('상세페이지 답 기다림: 영희')[0]).toMatchObject({ op: 'wait', id: '3', note: '박영희' });
+    expect(boss('상세페이지는 답 기다림 : 인쇄소 김 대리.')[0]).toMatchObject({ op: 'wait', id: '3', note: '인쇄소 김 대리' });
+    expect(boss('답 기다림: 영희')[0]).toMatchObject({ op: 'wait', id: null, note: '박영희' });
+    // 띄어 쓴 자리 이름은 앞 낱말로 자르지 않는다.
+    const seats = { today: TODAY, me: '이민지', names: ['대표', '대표 폰(비서)', '이민지'], tasks: [{ id: '9', task: '후기 모으기', assignee: '이민지' }] };
+    expect(['후기 모으기 답 기다림: 대표 폰(비서)', '후기 모으기 답 기다림: 대표'].map((said) => readSaying(said, seats)[0].note)).toEqual(['대표 폰(비서)', '대표']);
+    // 없는 날짜를 적어도 멈추지 않는다.
+    expect(() => boss('2026-00-10 상세페이지 끝났어')).not.toThrow();
     expect(boss('포장재 발주 지워 줘')[0]).toMatchObject({ op: 'remove', id: null, choices: [{ id: '4' }] });
     expect(member('후기 모으기 지워 줘')[0].op).toBe('none');
   });

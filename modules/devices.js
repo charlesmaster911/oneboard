@@ -104,8 +104,9 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
     let shown = null;
     function addCode(card, r, title) {
       const made = codes.get(r.seat);
-      // 그 번호로 들어와 접속이 찍혔으면 번호를 치운다.
-      if (made && r.seen && Date.parse(r.seen) > Date.parse(made.expiresAt) - 86400000) codes.delete(r.seat);
+      // 그 번호로 들어와 접속이 찍혔거나 쓸 수 있는 때가 지났으면 번호를 치운다.
+      if (made && ((r.seen && Date.parse(r.seen) > Date.parse(made.expiresAt) - 86400000)
+        || Date.parse(made.expiresAt) <= Date.parse(shown.now))) codes.delete(r.seat);
       const now = codes.get(r.seat);
       if (now) {
         const until = stamp(now.expiresAt);
@@ -151,7 +152,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       shown = data;
       const rows = deviceRows(data);
       const now = Date.parse(data.now);
-      scope.textContent = (data.all ? '전체' : '내 계정') + ' · ' + stamp(data.now) + ' 기준 (한국 시간) · 최근 접속 기준 5분 · 확인 대기는 사용 여부 미확인';
+      scope.textContent = (data.all ? '전체' : '내 계정') + ' · ' + stamp(data.now) + ' 기준 (한국 시간) · 최근 접속은 5분 안 · 최근 7일 기록';
       guide.replaceChildren(text('summary','서명 읽는 법'),
         text('p','AI가 남긴 글 앞의 [CHC] 같은 세 글자는 누구의 AI가 어느 기기에서 어느 앱으로 일했는지를 뜻합니다.'),
         ...[['첫 글자, 누구의 AI', data.owners], ['둘째 글자, 기기', data.labels], ['셋째 글자, 앱', data.apps]]
@@ -159,11 +160,14 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
       guide.hidden = false;
       list.replaceChildren();
       if (!rows.length) list.append(text('p','등록된 접속이나 최근 서명 기록이 없습니다.'));
-      for (const r of rows) {
+      // 아직 한 번도 연 적 없는 기기는 고장이 아니다. 로그인 번호를 만들 수 있는 자리만 칸으로 두고 나머지는 한 줄로 모은다.
+      const unopened = rows.filter(r => r.pending && !(data.all && CODE_SEATS.includes(r.seat)));
+      const name = r => COMPANY.includes(r.device) ? data.labels[r.device] || choices[r.device] : r.name + ' · ' + data.labels[r.device];
+      for (const r of rows.filter(r => !unopened.includes(r))) {
         const card = el('article');
         const recent = r.seen && now - Date.parse(r.seen) <= 300000;
-        const title = text('strong', COMPANY.includes(r.device) ? data.labels[r.device] || choices[r.device] : r.name + ' · ' + data.labels[r.device]);
-        const status = text('span', r.pending ? '확인 대기' : !r.seen ? '접속 기록 없음' : (recent ? '최근 접속 ' : '마지막 접속 ') + stamp(r.seen));
+        const title = text('strong', name(r));
+        const status = text('span', r.pending ? '아직 연 적 없음' : !r.seen ? '접속 기록 없음' : (recent ? '최근 접속 ' : '마지막 접속 ') + stamp(r.seen));
         if (recent) status.className = 'device-recent';
         card.append(title,status);
         if (r.seen && COMPANY.includes(r.device)) card.append(text('small', r.name + ' 계정으로 접속'));
@@ -172,7 +176,7 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
           line.append(text('small','마지막 업무 ' + stamp(a.last_at)));
           card.append(line);
         }
-        if (!r.logs.length) card.append(text('small','최근 AI 서명 없음'));
+        if (!r.logs.length && !r.pending) card.append(text('small','최근 AI 서명 없음'));
         if (data.all && CODE_SEATS.includes(r.seat)) addCode(card, r, title.textContent);
         if (r.mine && r.device !== registered) {
           const erase = text('button','이 접속 기록 지우기');
@@ -187,6 +191,9 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
         }
         list.append(card);
       }
+      if (unopened.length) {
+        list.append(text('p','아직 연 적 없는 기기: ' + unopened.map(name).join(', ') + '. 그 기기에서 원보드를 열고 「이 기기 등록」을 누르면 여기에 나옵니다.'));
+      }
     }
     async function update(ping = false) {
       if (!live || document.hidden) return;
@@ -197,10 +204,12 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
         if (registered && ping) {
           const ask = fetcher('/team/devices/seen', { method:'POST', authRetry:false,
             headers:{'Content-Type':'application/json'}, body:JSON.stringify({device:registered}) });
-          pinging = Promise.allSettled([pinging, ask]);
-          const result = await ask;
+          // 끝난 알림의 답을 쥐고 있지 않게 결과는 버린다.
+          pinging = Promise.allSettled([pinging, ask]).then(() => {});
+          // 접속을 알리지 못해도 현황은 읽는다.
+          const result = await ask.catch(() => null);
           if (!same()) return;
-          failed = !result.ok;
+          failed = !result?.ok;
         }
         const res = await fetcher('/team/devices',{authRetry:false});
         if (!res.ok) throw Error();
@@ -210,9 +219,10 @@ export function installDevices(fetcher, root = document.getElementById('devicePa
         notice.textContent = failed ? '이번 접속을 기록하지 못했습니다.' : '';
       } catch {
         if (same()) {
-          notice.textContent = '현황을 불러오지 못했습니다. 다시 로그인하거나 새로고침해 주세요.';
-          list.replaceChildren();
-          scope.textContent = '';
+          // 앞서 읽은 현황이 있으면 지우지 않는다. 위의 기준 시각으로 언제 것인지 알 수 있다.
+          notice.textContent = shown
+            ? '현황을 새로 불러오지 못했습니다. 아래는 앞서 읽은 내용입니다.'
+            : '현황을 불러오지 못했습니다. 다시 로그인하거나 새로고침해 주세요.';
         }
       }
     }

@@ -7,6 +7,8 @@ export const EXAMPLES = [
   '상세페이지는 금요일로 미뤄 줘',
   '포장재 발주는 샘플이 안 와서 막혔어',
 ];
+// 남의 답이 있어야 나가는 일. 그 사람의 「내 답을 기다리는 일」에 올라간다.
+export const waitExample = (name) => `견적서는 답 기다림: ${name}`;
 export const managerExample = (name) => `${name.length === 3 ? name.slice(1) : name}한테 금요일까지 거래처 견적서 맡겨 줘`;
 
 const ACTION = '확인|정리|발주|작성|수정|발송|촬영|미팅|회의|통화|전화|검토|등록|업로드|예약|주문|결제|정산|보고|준비|교육|조사|기획|세팅|설정|견적|입금|신청|답장|회신|연락|방문|출고|입고|포장|편집|디자인|점검|체크|마무리|공유|전달|결정|계약|문의|협의|논의|분석|테스트|배송|섭외|게시|제작|설치|인수인계|면담|상담|이관|교체|취소|환불|요청|제출|청소|구매|판매|집계|업데이트|기록|측정|세척|소독|분류|답변|접수|안내';
@@ -73,6 +75,8 @@ const UNITS = '인치|[kK][gG]|[kKcCmM]?[mMlLgG]|리터|밀리리터|밀리|그�
 
 function shift(date, days) {
   const day = new Date(`${date}T00:00:00Z`);
+  // 「2026-00-10」처럼 없는 날은 읽지 않는다.
+  if (Number.isNaN(day.getTime())) return null;
   day.setUTCDate(day.getUTCDate() + days);
   return day.toISOString().slice(0, 10);
 }
@@ -379,7 +383,16 @@ export function readSaying(text, { today, me, manager = false, names = [], tasks
       return change('block', subject, { note: reason }) || lost('block', { note: reason });
     }
     if (WAIT.test(rest)) {
-      const words = rest.slice(0, WAIT.exec(rest).index).trim().split(/\s+/).filter(Boolean);
+      const found = WAIT.exec(rest);
+      const words = rest.slice(0, found.index).trim().split(/\s+/).filter(Boolean);
+      // 「견적 승인 답 기다림: 대표」처럼 상대를 뒤에 적으면 앞말은 모두 일 이름이다.
+      const named = /[:：]\s*(\S.*?)[.!。]*$/.exec(rest.slice(found.index + found[0].length))?.[1].trim();
+      if (named) {
+        // 「대표 폰(비서)」처럼 띄어 쓴 이름은 통째로 먼저 찾는다.
+        const note = who.word(named) || who.word(named.split(/\s+/)[0]) || named;
+        const subject = words.join(' ').replace(/(?:은|는)$/, '');
+        return change('wait', subject, { note }) || lost('wait', { note });
+      }
       const last = (words.pop() || '').replace(/(?:한테서?|에게서?|에서|의)$/, '');
       const note = who.word(last) || last.replace(/(?:이|가|은|는)$/, '') || '상대';
       // 「보냈고 답 기다리는 중」처럼 일 이름 없이 이어진 말은 앞의 일에 붙은 말이다.

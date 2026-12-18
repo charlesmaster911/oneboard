@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { installNotices, installSummary } from '../modules/summary.js';
+import { installNotices } from '../modules/notices.js';
+import * as old from '../modules/summary.js';
 
 const reply = (body, ok = true) => ({ ok, json: async () => body });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -7,44 +8,15 @@ const click = async (root, label) => {
   [...root.querySelectorAll('button')].find((node) => node.textContent === label).click();
   await settle();
 };
-const open = (title, over = {}) => ({ id: title, title, state: '들어옴', due_date: null, waiting_for: null, blocked_reason: null, carried: 0, ...over });
-const summary = (over = {}) => ({ range: 'day', start: '2026-12-17', end: '2026-12-17', people: [{
-  seat: '가', open: [open('막힌 일', { carried: 3, blocked_reason: '샘플' }), open('둘'), open('셋')],
-  done: [{ id: 'd', title: '끝낸 일', day: '2026-12-17', timed: false }],
-}], ...over });
-
-beforeEach(() => { document.body.innerHTML = '<button data-today-refresh></button><section id="teamSummary"></section><section id="noticePanel"></section>'; });
-
-test('안 된 것을 위에 두 건만 펴고, 기간을 바꾸면 늦게 온 앞 답은 버린다', async () => {
-  const waiting = [];
-  const fetcher = vi.fn((path) => new Promise((resolve) => waiting.push([path, resolve])));
-  const board = installSummary(fetcher);
-  const root = document.getElementById('teamSummary');
-  board.setUser({ id: 'u', role: 'member' });
-  await click(root, '이번 주');
-  expect(waiting.map(([path]) => path)).toEqual(['/team/summary?range=day', '/team/summary?range=week']);
-  waiting[1][1](reply(summary({ start: '2026-12-14' })));
-  await settle();
-  waiting[0][1](reply(summary({ people: [] })));
-  await settle();
-  expect(root.textContent).toContain('12월 14일 월요일부터 12월 17일 목요일까지');
-  expect([...root.querySelectorAll('h5')].map((node) => node.textContent)).toEqual(['안 된 것 3건', '된 것 1건']);
-  expect(root.textContent).toContain('3일째 남음 · 막힌 이유: 샘플');
-  expect(root.textContent).toContain('(업무 날짜 기준)');
-  expect(root.querySelector('details summary').textContent).toBe('나머지 1건 보기');
-  expect(root.querySelector('[aria-pressed="true"]').textContent).toBe('이번 주');
-  await click(root, '지난주');
-  expect(waiting[2][0]).toMatch(/^\/team\/summary\?range=week&date=\d{4}-\d{2}-\d{2}$/);
-  board.setUser(null);
-  waiting[2][1](reply(summary()));
-  await settle();
-  expect([root.hidden, root.textContent]).toEqual([true, '']);
-});
-
-test('정리를 못 읽으면 없다고 하지 않고 못 읽었다고 알린다', async () => {
-  installSummary(async () => reply({}, false)).setUser({ id: 'u', role: 'member' });
-  await settle();
-  expect(document.getElementById('teamSummary').textContent).toContain('불러오지 못했습니다');
+test('배포 직후 옛 화면이 찾는 이름은 남아 있고, 알림 방 하나로 받는다고 알린다', () => {
+  expect(old.installNotices).toBe(installNotices);
+  expect(old.installSummary().setUser()).toBeUndefined();
+  document.body.innerHTML = '<section id="noticePanel" hidden></section>';
+  installNotices(vi.fn(async () => reply({ people: [] }))).setUser({ id: 'u1', role: 'owner' });
+  const said = document.getElementById('noticePanel').textContent;
+  expect(said).toContain('잔디 팀 알림 방 한 곳으로');
+  expect(said).toContain('평일 9시부터 18시까지만');
+  expect(said).not.toContain('1:1');
 });
 
 test('잔디 주소는 보낸 뒤 칸에서 지우고 화면에 남기지 않는다', async () => {
