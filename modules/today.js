@@ -186,6 +186,7 @@ export function installToday({
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   });
   const patchTask = (id, patch) => send(`/team/tasks/${encodeURIComponent(id)}`, 'PATCH', patch);
+  const removeOwnTask = (id) => call(`/team/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
   async function load({ quiet = false } = {}) {
     if (!user) return;
@@ -525,14 +526,16 @@ export function installToday({
     const area = select(areaPairs(), task.impact_area);
     area.disabled = !manager && Boolean(task.impact_area);
     const title = input(task.task, { maxlength: 300 });
-    title.disabled = !manager;
+    // 팀원이 직접 올린 자기 일은 제목도 본인이 고치고 지운다(서버가 self_made 로 알려 준다).
+    const selfMade = !manager && task.self_made === true;
+    title.disabled = !manager && !selfMade;
     const memo = el('textarea', { className: 'form-textarea', attributes: { rows: 2 } });
     memo.value = task.memo;
 
     function submit(event) {
       event.preventDefault();
       const now = readForm(form, DETAIL_FIELDS);
-      if (manager && !now.task) {
+      if ((manager || selfMade) && !now.task) {
         showFormError(form, { message: '할 일을 적어 주세요.', field: 'task' });
         return;
       }
@@ -579,6 +582,12 @@ export function installToday({
         if (!globalThis.confirm(`「${task.task}」을 지울까요?`)) return;
         void save(() => sendSaid([{ op: 'remove', id: task.id, ...shown(task) }]), {
           done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
+        });
+      }) : selfMade ? button('이 일 지우기', 'today-text-button today-remove', () => {
+        if (!globalThis.confirm(`「${task.task}」을 지울까요?`)) return;
+        void save(() => removeOwnTask(task.id), {
+          done: `지웠습니다: ${task.task}`, settle: () => { view.openId = null; },
+          onError: (error) => showFormError(form, error),
         });
       }) : null));
     // 입력칸이 줄바꿈을 바꿔 담으므로 서버 원문이 아니라 입력칸의 처음 값과 견준다.

@@ -28,6 +28,21 @@ function isOwnTask(task, user = currentUser()) {
   return Boolean(user?.id && assignedUserId && String(assignedUserId) === String(user.id));
 }
 
+// 팀원이 직접 올린 자기 일. 내용·날짜·우선순위를 고치고 지울 수 있다(서버도 같은 규칙).
+function isSelfMadeTask(task, user = currentUser()) {
+  const maker = task?.created_by ?? task?.createdBy;
+  return isOwnTask(task, user) && maker != null && String(maker) === String(user.id);
+}
+
+function canRestructureTask(task, user = currentUser()) {
+  return isWorkspaceManager(user) || isSelfMadeTask(task, user);
+}
+
+// 날짜 옮기기. 받은 일이라도 정해진 기한이 없으면 본인이 옮긴다(「오늘」의 미루기와 같은 기준).
+function canMoveTask(task, user = currentUser()) {
+  return canRestructureTask(task, user) || (isOwnTask(task, user) && !(task?.due_date ?? task?.dueDate));
+}
+
 async function authenticatedResponse(path, options = {}) {
   const adapter = window.ONEBOARD_API?.fetch;
   if (typeof adapter !== 'function') throw new Error('AUTHENTICATED_API_UNAVAILABLE');
@@ -179,6 +194,9 @@ let legacyLifecycleActive = false;
 let legacyDomReady = document.readyState !== 'loading';
 let allData = [];
 let teamTasks = [];
+let taskModalOpened = {}; // 업무 창을 열었을 때의 칸 값 (팀원은 손댄 칸만 보낸다)
+let teamSelfSeat = null; // 팀원 로그인일 때 명단에서의 내 자리 이름
+let teamPrivateSeats = []; // 팀원에게 일을 나눠 보이지 않는 자리(대표)
 let teamRoster = [];
 let teamMemberRecords = [];
 let showRetiredMembers = false;
@@ -845,15 +863,12 @@ async function fetchTeamTasks(from, to) {
   if (to) query.set('to', to);
   try {
     const payload = await apiFetch(`/team/tasks?${query}`);
-    const tasks = (payload?.tasks || []).map((task) => ({
+    // 누구 일을 보일지는 서버가 고른다. 팀원에게는 자기 일과 다른 팀원의 일이 온다.
+    return (payload?.tasks || []).map((task) => ({
       ...task,
       who: task.assignee,
       assignedUserId: task.assigned_user_id || null,
     }));
-    const user = currentUser();
-    return ['marketing', 'member'].includes(user?.role)
-      ? tasks.filter((task) => isOwnTask(task, user))
-      : tasks;
   } catch (error) {
     if (isSessionExpired(error)) throw error;
     return [];
@@ -864,6 +879,8 @@ async function fetchTeamRoster() {
   try {
     const payload = await apiFetch('/team/roster');
     teamMemberRecords = Array.isArray(payload?.records) ? payload.records : [];
+    teamSelfSeat = typeof payload?.self === 'string' ? payload.self : null;
+    teamPrivateSeats = Array.isArray(payload?.private) ? payload.private.map(String) : [];
     return Array.isArray(payload?.members)
       ? payload.members.map((name) => String(name || '').trim()).filter(Boolean)
       : [];
@@ -899,7 +916,10 @@ async function updateTask(id, patch) {
     if (!isOwnTask(existing, user) || !['marketing', 'member'].includes(user?.role)) {
       throw new Error('TASK_MUTATION_FORBIDDEN');
     }
-    permitted = Object.fromEntries(Object.entries(patch).filter(([field]) => ['status', 'memo', 'comment'].includes(field)));
+    const fields = isSelfMadeTask(existing, user)
+      ? ['status', 'memo', 'comment', 'task', 'date', 'priority']
+      : canMoveTask(existing, user) ? ['status', 'memo', 'comment', 'date'] : ['status', 'memo', 'comment'];
+    permitted = Object.fromEntries(Object.entries(patch).filter(([field]) => fields.includes(field)));
     if (!Object.keys(permitted).length) throw new Error('TASK_MUTATION_FORBIDDEN');
   }
   const data = await apiFetch(`/team/tasks/${encodeURIComponent(id)}`, {
@@ -911,7 +931,8 @@ async function updateTask(id, patch) {
 }
 
 async function deleteTask(id) {
-  if (!isWorkspaceManager()) throw new Error('TASK_MUTATION_FORBIDDEN');
+  const existing = teamTasks.find((task) => String(task.id) === String(id));
+  if (!canRestructureTask(existing)) throw new Error('TASK_MUTATION_FORBIDDEN');
   await apiFetch(`/team/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
   teamTasks = teamTasks.filter((task) => String(task.id) !== String(id));
 }
@@ -1048,7 +1069,8 @@ function memberStyle(name) {
 }
 
 function visibleTeamNames() {
-  return showRetiredMembers && teamMemberRecords.length ? teamMemberRecords.map(row => row.name) : taskAssignees();
+  const names = showRetiredMembers && teamMemberRecords.length ? teamMemberRecords.map(row => row.name) : taskAssignees();
+  return isWorkspaceManager() ? names : names.filter((name) => !teamPrivateSeats.includes(name));
 }
 
 function activeTeamTasks() {
@@ -1181,7 +1203,7 @@ function renderIntegratedCalendar(tasks) {
       item.setAttribute('aria-label', item.title);
       item.style.background = style.background;
       item.style.borderLeftColor = style.color;
-      if (isWorkspaceManager()) item.draggable = true; // 날짜 칸으로 끌어서 이동 (구글 캘린더식)
+      if (canMoveTask(task)) item.draggable = true; // 날짜 칸으로 끌어서 이동 (구글 캘린더식)
       list.appendChild(item);
     });
     cell.appendChild(list);
@@ -1284,9 +1306,12 @@ function openTaskModal(task = null) {
   const user = currentUser();
   const manager = isWorkspaceManager(user);
   if (!user) return;
-  if (task && !manager && !isOwnTask(task, user)) return;
+  // 다른 팀원의 일은 읽기만 한다.
+  const readOnly = Boolean(task) && !manager && !isOwnTask(task, user);
   // 팀원의 새 업무는 담당자가 본인으로 고정된다 (서버도 같은 규칙)
   const selfEntry = !task && !manager;
+  // 팀원이 직접 올린 일은 내용·날짜·우선순위도 본인이 고친다. 받은 일은 상태와 메모만 고친다.
+  const selfMade = Boolean(task) && !manager && isSelfMadeTask(task, user);
   populateTaskAssigneeOptions();
   if (task) ensureAssigneeOption(task.assignee || task.who || '');
   if (selfEntry) ensureAssigneeOption(user.displayName || '');
@@ -1307,15 +1332,29 @@ function openTaskModal(task = null) {
   const editableByMember = new Set(['taskDate', 'taskContent', 'taskPriority']);
   for (const id of ['taskDate', 'taskAssignee', 'taskAssignedUserId', 'taskContent', 'taskPriority']) {
     const field = taskField(id);
-    if (field) field.disabled = !manager && !(selfEntry && editableByMember.has(id));
+    if (field) field.disabled = !manager && !((selfEntry || selfMade) && editableByMember.has(id));
   }
+  const movable = !readOnly && Boolean(task) && canMoveTask(task, user);
+  if (movable && taskField('taskDate')) taskField('taskDate').disabled = false;
+  for (const id of ['taskStatus', 'taskMemo']) {
+    const field = taskField(id);
+    if (field) field.disabled = readOnly;
+  }
+  // 팀원은 손댄 칸만 보낸다. 열었을 때의 값을 적어 둔다.
+  taskModalOpened = Object.fromEntries(['taskDate', 'taskContent', 'taskStatus', 'taskPriority', 'taskMemo']
+    .map((id) => [id, taskField(id)?.value ?? '']));
   const remove = taskField('deleteTask');
-  if (remove) remove.hidden = !manager || !task;
-  setText('taskModalTitle', task ? '업무 수정' : '업무 추가');
-  setText('taskMutationStatus', '');
+  if (remove) remove.hidden = !task || !canRestructureTask(task, user);
+  const save = taskField('saveTask');
+  if (save) save.hidden = readOnly;
+  setText('taskModalTitle', readOnly ? '업무 보기' : task ? '업무 수정' : '업무 추가');
+  setText('taskMutationStatus', readOnly ? '다른 팀원의 일은 볼 수만 있습니다.'
+    : task && !manager && !selfMade
+      ? (movable ? '받은 일은 날짜, 상태, 메모만 고칠 수 있습니다.' : '받은 일은 상태와 메모만 고칠 수 있습니다. 기한이 정해진 일의 날짜는 맡긴 사람이 바꿉니다.')
+      : '');
   const modal = taskField('taskModal');
   if (modal) modal.style.display = 'flex';
-  taskField(manager ? 'taskDate' : 'taskStatus')?.focus?.();
+  taskField(readOnly ? 'cancelTask' : manager || selfEntry || selfMade ? 'taskDate' : 'taskStatus')?.focus?.();
 }
 
 function ensureAssigneeOption(name) {
@@ -1345,13 +1384,22 @@ function taskFormPayload() {
 async function saveTaskFromModal() {
   const payload = taskFormPayload();
   const manager = isWorkspaceManager();
-  if ((manager || !editingTaskId) && (!payload.date || !payload.who || !payload.task)) {
+  // 저장을 기다리는 사이 다른 일을 열어도 섞이지 않게, 저장을 시작한 일의 번호를 붙들어 둔다.
+  const savingId = editingTaskId;
+  const editing = savingId ? teamTasks.find((task) => String(task.id) === savingId) : null;
+  const selfMade = !manager && isSelfMadeTask(editing);
+  if ((manager || !savingId) && (!payload.date || !payload.who || !payload.task)) {
     setText('taskMutationStatus', '날짜, 담당자, 업무 내용을 입력해 주세요.');
+    return;
+  }
+  if (selfMade && (!payload.date || !payload.task)) {
+    setText('taskMutationStatus', '날짜와 업무 내용을 입력해 주세요.');
     return;
   }
   try {
     let saved;
-    if (editingTaskId) {
+    if (savingId) {
+      const touched = (id) => (taskField(id)?.value ?? '') !== (taskModalOpened[id] ?? '');
       const patch = manager ? {
         date: payload.date,
         assignee: payload.who,
@@ -1360,16 +1408,29 @@ async function saveTaskFromModal() {
         status: payload.status,
         priority: payload.priority,
         memo: payload.memo,
-      } : { status: payload.status, memo: payload.memo };
-      saved = await updateTask(editingTaskId, patch);
-      teamTasks = teamTasks.map((task) => String(task.id) === editingTaskId ? saved : task);
+      } : Object.fromEntries([
+        ['date', 'taskDate', payload.date], ['task', 'taskContent', payload.task], ['priority', 'taskPriority', payload.priority],
+        ['status', 'taskStatus', payload.status], ['memo', 'taskMemo', payload.memo],
+      ].filter(([, id]) => touched(id) && !taskField(id)?.disabled).map(([field, , value]) => [field, value]));
+      if (!manager && !Object.keys(patch).length) { closeTaskModal(); return; }
+      saved = await updateTask(savingId, patch);
+      // 서버가 돌려준 일에 화면용 이름을 다시 붙인다. 팀원의 옛 일(계정 번호 빈 일)은 본인 번호를 지킨다.
+      const linked = saved.assigned_user_id || (manager ? null : editing?.assigned_user_id) || null;
+      saved = { ...saved, who: saved.assignee, assignedUserId: linked, assigned_user_id: linked };
+      teamTasks = teamTasks.map((task) => String(task.id) === savingId ? saved : task);
     } else {
       saved = await createTask(payload);
-      teamTasks = [...teamTasks, saved];
+      teamTasks = [...teamTasks, { ...saved, who: saved.assignee, assignedUserId: saved.assigned_user_id || null }];
+      // 다른 팀원 탭에서 올린 내 일이 안 보이는 일이 없게, 팀원은 자기 탭으로 옮겨 보여 준다.
+      if (!manager && selectedTeamAssignee !== '통합' && selectedTeamAssignee !== saved.assignee) {
+        selectedTeamAssignee = saved.assignee;
+        void renderWeeklyPanel();
+      }
     }
     renderTaskList(teamTasks);
-    closeTaskModal();
+    if (editingTaskId === savingId) closeTaskModal();
   } catch (error) {
+    if (editingTaskId !== savingId) return;
     setText('taskMutationStatus', /^FLOW_/.test(error?.code || '')
       ? `${error.userMessage} 「오늘」 화면의 자세히에서 적을 수 있습니다.`
       : '업무를 저장하지 못했습니다. 권한과 입력값을 확인해 주세요.');
@@ -1377,12 +1438,14 @@ async function saveTaskFromModal() {
 }
 
 async function deleteTaskFromModal() {
-  if (!editingTaskId || !isWorkspaceManager()) return;
+  const removingId = editingTaskId;
+  if (!removingId) return;
   try {
-    await deleteTask(editingTaskId);
+    await deleteTask(removingId);
     renderTaskList(teamTasks);
-    closeTaskModal();
+    if (editingTaskId === removingId) closeTaskModal();
   } catch {
+    if (editingTaskId !== removingId) return;
     setText('taskMutationStatus', '업무를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   }
 }
@@ -1491,9 +1554,10 @@ async function renderWeeklyPanel(prefetchedRows) {
   if (teamMemberRecords.length) rows = rows.filter(row => visibleTeamNames().includes(row.member_id));
   weeklyRows = rows;
   renderWeeklySummary();
+  // 명단을 못 읽었어도 받아 온 줄의 주인은 보여 준다(누구 줄을 보낼지는 서버가 이미 골랐다).
   const members = selectedTeamAssignee !== '통합'
     ? [selectedTeamAssignee]
-    : isWorkspaceManager() ? visibleTeamNames() : [...new Set(rows.map((row) => row.member_id))];
+    : [...new Set([...visibleTeamNames(), ...rows.map((row) => row.member_id)])];
   const fragment = document.createDocumentFragment();
   if (!members.length) fragment.appendChild(createElement('div', 'weekly-empty', '표시할 주간업무가 없습니다.'));
   members.forEach((member) => fragment.appendChild(renderWeeklyMember(member, rows.filter((row) => row.member_id === member))));
@@ -1527,19 +1591,22 @@ function renderWeeklyMember(member, rows) {
       const item = createElement('div', `weekly-item${row.done ? ' done' : ''}${index >= WEEKLY_VISIBLE ? ' weekly-hidden' : ''}${expanded ? ' weekly-show' : ''}`);
       item.hidden = index >= WEEKLY_VISIBLE && !expanded;
       item.dataset.weeklyId = String(row.id);
-      if (manager) item.draggable = true;
+      // 팀원은 자기 줄(서버가 mine으로 알려 준다)만 고친다. 다른 팀원 줄은 읽기만 한다.
+      const editable = manager || row.mine === true;
+      if (editable) item.draggable = true;
       const check = createElement('input');
       check.type = 'checkbox';
       check.checked = Boolean(row.done);
+      check.disabled = !editable;
       check.dataset.weeklyAction = 'done';
       check.setAttribute('aria-label', '완료');
       const text = createElement('span', 'weekly-item-text', row.text || '');
-      if (manager) {
+      if (editable) {
         text.contentEditable = 'true';
         text.dataset.weeklyAction = 'text';
       }
       item.append(check, text);
-      if (manager) {
+      if (editable) {
         const del = createElement('button', 'weekly-item-del', '✕');
         del.type = 'button';
         del.title = '삭제';
@@ -1560,7 +1627,7 @@ function renderWeeklyMember(member, rows) {
       body.appendChild(more);
     }
     col.appendChild(body);
-    if (manager && taskAssignees().includes(member)) {
+    if (manager ? taskAssignees().includes(member) : member === teamSelfSeat) {
       const add = createElement('button', 'weekly-add', '+ 항목');
       add.type = 'button';
       add.dataset.weeklyAction = 'add';
@@ -1578,6 +1645,8 @@ async function runWeeklyMutation(work) {
   } catch (error) {
     if (isSessionExpired(error)) throw error;
     setText('dataStatusBadge', '주간업무 저장 실패');
+    // 저장하지 못한 체크나 글이 화면에 남지 않게 서버 값으로 다시 그린다.
+    await renderWeeklyPanel().catch(() => {});
   }
 }
 
@@ -1607,10 +1676,19 @@ function bindWeeklyEvents() {
     if (action === 'add' && col) {
       void runWeeklyMutation(async () => {
         const sortOrder = weeklyRows.filter((row) => row.member_id === col.dataset.member && row.slot === col.dataset.slot).length;
-        await weeklyJson('POST', '/team/weekly', {
+        const created = await weeklyJson('POST', '/team/weekly', {
           member_id: col.dataset.member, ym: weeklyViewYM, slot: col.dataset.slot, text: '새 항목', sort_order: sortOrder,
         });
+        // 네 번째 줄부터는 접혀 들어간다. 방금 넣은 줄이 바로 보이게 그 주차를 펼치고 글을 고를 수 있게 한다.
+        expandedWeeklySlots.add(JSON.stringify([weeklyViewYM, created?.row?.member_id || col.dataset.member, col.dataset.slot]));
         await renderWeeklyPanel();
+        const fresh = created?.row?.id == null ? null
+          : [...grid.querySelectorAll('[data-weekly-id]')].find((node) => node.dataset.weeklyId === String(created.row.id));
+        const text = fresh?.querySelector('[data-weekly-action="text"]');
+        if (text) {
+          text.focus();
+          window.getSelection?.()?.selectAllChildren?.(text);
+        }
       });
     } else if (action === 'delete' && item) {
       if (!window.confirm('이 주간업무 항목을 삭제할까요?')) return;
@@ -1697,7 +1775,7 @@ async function renderTeamSection() {
   renderTaskList(teamTasks);
   setText('dataStatusBadge', teamTasks.length ? '인증된 API' : '빈 상태');
   const add = document.getElementById('addTaskBtn');
-  if (add) add.hidden = !isWorkspaceManager();
+  if (add) add.hidden = !currentUser(); // 팀원도 자기 일을 올린다 (서버가 담당자를 본인으로 고정)
   const importButton = document.getElementById('weeklyImportSheetBtn');
   if (importButton) importButton.hidden = !isWorkspaceManager();
   await renderWeeklyPanel(month === weeklyViewYM ? weekly : undefined);
@@ -2088,7 +2166,7 @@ function bindEvents() {
   });
   document.getElementById('addTaskBtn')?.addEventListener('click', () => {
     openTaskModal();
-    if (selectedTeamAssignee !== '통합') {
+    if (isWorkspaceManager() && selectedTeamAssignee !== '통합') {
       const field = taskField('taskAssignee');
       if (field) field.value = selectedTeamAssignee;
     }
@@ -2238,6 +2316,10 @@ function stopAuthenticatedLifecycle() {
   teamRoster = [];
   teamMemberRecords = [];
   showRetiredMembers = false;
+  teamSelfSeat = null;
+  teamPrivateSeats = [];
+  taskModalOpened = {};
+  selectedTeamAssignee = '통합';
   editingMemberId = null;
   meetingMinutes = [];
   weeklyRows = [];

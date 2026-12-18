@@ -195,11 +195,11 @@
       <div id="section-team" class="section-content" style="display:none">
         <div class="member-tabs" id="memberTabs">
           <div class="member-tab-buttons" id="memberTabButtons" aria-label="담당자별 업무 보기"></div>
-          <label class="retired-toggle"><input type="checkbox" id="showRetiredMembers"> 퇴사자 포함</label>
+          <label class="retired-toggle" data-roles="owner,ops"><input type="checkbox" id="showRetiredMembers"> 퇴사자 포함</label>
           <div class="member-tab-actions">
             <span class="data-source-badge" id="dataStatusBadge">로그인 후 API 조회</span>
             <button class="refresh-btn" id="refreshTeamBtn" type="button">새로고침</button>
-            <button class="btn-primary" id="addTaskBtn" type="button" data-roles="owner,ops">업무 추가</button>
+            <button class="btn-primary" id="addTaskBtn" type="button" data-roles="owner,ops,marketing,member">업무 추가</button>
           </div>
         </div>
 
@@ -431,6 +431,6 @@
   </div>
 </div>
 <script type="module" src="modules/main.js"></script>
-  <script src="app.js?v=20261218-3"></script>
+  <script src="app.js?v=20261218-4"></script>
 </body>
 </html>
