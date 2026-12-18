@@ -98,8 +98,8 @@ describe('authenticated shell visibility', () => {
   test.each([
     ['owner', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']],
     ['ops', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual']],
-    ['marketing', ['today', 'sales', 'team', 'kpi', 'manual']],
-    ['member', ['today', 'sales', 'team', 'kpi', 'manual']],
+    ['marketing', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual']],
+    ['member', ['today', 'sales', 'team', 'minutes', 'kpi', 'manual']],
     ['system', []],
   ])('%s sees only canonical interactive sections', (role, visibleSections) => {
     document.body.innerHTML = ['today', 'sales', 'team', 'minutes', 'kpi', 'manual', 'settings']

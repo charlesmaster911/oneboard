@@ -1687,7 +1687,7 @@ async function renderTeamSection() {
   const month = weeklyViewYM;
   const [tasks, minutes, roster, weekly] = await Promise.all([
     fetchTeamTasks(),
-    isWorkspaceManager() ? fetchMinutes() : Promise.resolve([]),
+    fetchMinutes(),
     fetchTeamRoster(),
     fetchWeekly(month),
   ]);
@@ -1704,7 +1704,6 @@ async function renderTeamSection() {
 }
 
 async function fetchMinutes() {
-  if (!isWorkspaceManager()) return [];
   try {
     const data = await apiFetch('/team/minutes');
     return data.minutes || [];
@@ -1792,7 +1791,9 @@ function renderMinutesDocument(minute) {
   remove.dataset.minutesAction = 'delete';
   remove.dataset.minutesId = String(minute.id);
   actions.append(edit, remove);
-  header.append(heading, actions);
+  // 읽기는 모두, 고치기와 지우기는 관리자만. 관리자가 아니면 단추를 아예 붙이지 않는다.
+  if (isWorkspaceManager()) header.append(heading, actions);
+  else header.append(heading);
 
   const meta = createElement('div', 'minutes-doc-meta');
   meta.append(

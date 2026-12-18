@@ -3,7 +3,7 @@ const SECTION_ROLES = Object.freeze({
   today: new Set(['owner', 'ops', 'marketing', 'member']),
   sales: new Set(['owner', 'ops', 'marketing', 'member']),
   team: new Set(['owner', 'ops', 'marketing', 'member']),
-  minutes: new Set(['owner', 'ops']),
+  minutes: new Set(['owner', 'ops', 'marketing', 'member']),
   kpi: new Set(['owner', 'ops', 'marketing', 'member']),
   manual: new Set(['owner', 'ops', 'marketing', 'member']),
   jandi: new Set(['owner']),

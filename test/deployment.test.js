@@ -83,7 +83,7 @@ describe('Render public configuration boundary', () => {
   it('cache-busts the deploy-sensitive application and stylesheet assets', () => {
     const page = readFileSync(join(projectRoot, 'index.html'), 'utf8');
 
-    expect(page).toContain('src="app.js?v=20261215-1"');
+    expect(page).toContain('src="app.js?v=20261218-2"');
     expect(page).toContain('href="style.css?v=20261218-1"');
   });
 });
